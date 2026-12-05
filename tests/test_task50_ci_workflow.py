@@ -149,21 +149,88 @@ def _suite_paths() -> list[Path]:
     return sorted((ROOT / "tests").glob("*.Tests.ps1"))
 
 
-def test_the_suites_use_legacy_dashless_should_syntax():
-    """Every suite uses the dash-less `Should Be` form, which Pester 6 removed.
+# AUDIT.md finding F16: the suites are written for Pester 4 semantics, so they
+# fail under Pester 5 and 6. These three are the migration pilot -- one per
+# failure mode -- chosen to prove the scripted migration before it touches all
+# 86. Track the set here so the gates encode the decision, not the interim.
+PILOT_MIGRATED = {
+    "Constants.Tests.ps1",            # reads $script: variables from the dot-sourced product script
+    "EnumerateSliceStarts.Tests.ps1", # file-level variables read inside a nested BeforeAll
+    "Aggregation.Tests.ps1",          # helper functions defined at file level
+}
 
-    This is one of four Pester-4-era conventions the suites share; see AUDIT.md
-    finding F16 for the full picture and the pending decision on which Pester
-    major the project targets. If a future migration rewrites all 1,653
-    assertions to `Should -Be`, this test fails and the rationale must be
-    revisited rather than the pin silently kept.
+
+def _suite_paths() -> list[Path]:
+    return sorted((ROOT / "tests").glob("*.Tests.ps1"))
+
+
+def test_pilot_suites_are_migrated_to_pester_5_conventions():
+    """Each pilot suite wraps its file-level header in BeforeAll and dashes Should.
+
+    Under Pester 5, file-level code runs during Discovery only, so dot-sourced
+    functions are undefined and file-level variables are null during Run. Moving
+    the header into a file-level BeforeAll is the fix the Pester migration guide
+    prescribes; the dashed form is required because Pester 6 removed the legacy
+    one.
+    """
+    for name in sorted(PILOT_MIGRATED):
+        path = ROOT / "tests" / name
+        text = path.read_text(encoding="utf-8")
+        assert text.startswith("BeforeAll {"), f"{name} must open with a file-level BeforeAll"
+        assert ". (Join-Path $repoRoot 'Sapwood.ps1')" in text, f"{name} lost its dot-source"
+        assert not DASHLESS_SHOULD.search(text), f"{name} still uses legacy dash-less Should"
+        assert DASHED_SHOULD.search(text), f"{name} has no dashed Should assertions"
+
+
+def test_the_unmigrated_suites_still_use_legacy_syntax():
+    """Migration tracker: fails when the pilot grows or a file is half-migrated.
+
+    A half-migrated suite -- dashed assertions but a file-level header -- fails
+    under both Pester majors, which is worse than not migrating it at all.
     """
     suites = _suite_paths()
-    assert len(suites) == 86, "suite count changed; re-check the Pester pin rationale"
-    dashless = sum(1 for path in suites if DASHLESS_SHOULD.search(path.read_text(encoding="utf-8")))
-    dashed = sum(1 for path in suites if DASHED_SHOULD.search(path.read_text(encoding="utf-8")))
-    assert dashless == len(suites), f"{dashless} of {len(suites)} suites use dash-less Should"
-    assert dashed == 0, f"{dashed} suites already use dashed Should"
+    assert len(suites) == 86, "suite count changed; re-check the F16 rationale"
+
+    unmigrated = [path for path in suites if path.name not in PILOT_MIGRATED]
+    assert len(unmigrated) == 86 - len(PILOT_MIGRATED)
+    for path in unmigrated:
+        text = path.read_text(encoding="utf-8")
+        assert DASHLESS_SHOULD.search(text), f"{path.name} was migrated but is not in PILOT_MIGRATED"
+        assert not DASHED_SHOULD.search(text), (
+            f"{path.name} mixes dashed and legacy Should: finish the migration or revert it"
+        )
+        assert not text.startswith("BeforeAll {"), (
+            f"{path.name} wraps its header in BeforeAll but still uses legacy Should"
+        )
+
+
+def test_the_ci_pilot_step_runs_exactly_the_migrated_suites():
+    """The pilot step and PILOT_MIGRATED must not drift apart.
+
+    The step exists so the migrated suites' result is readable on its own
+    instead of being one name among 83 failures; if a suite is migrated but
+    missing from the step, the pilot proves nothing about it.
+    """
+    job = _job(_workflow(), "windows")
+    steps = {str(step.get("name", "")): step for step in job["steps"]}
+    names = [name for name in steps if "migration pilot" in name]
+    assert names, f"no pilot step; steps are {sorted(steps)}"
+    step = steps[names[0]]
+    assert step.get("id") == "pilot", "the arbiter reads steps.pilot.outcome"
+    assert str(step.get("continue-on-error")) in ("True", "true"), (
+        "the pilot must not abort the job before the other gates report"
+    )
+
+    run = str(step.get("run", ""))
+    for suite in sorted(PILOT_MIGRATED):
+        assert f"tests/{suite}" in run, f"pilot step does not run {suite}"
+    assert "Import-Module Pester -MinimumVersion 5.0.0 -MaximumVersion 5.99.99" in run
+    # Its verdict has to survive the log-only view, so it annotates both ways.
+    assert "::notice title=Pester 5 migration pilot::" in run
+    assert "::error title=Pilot suite failed:" in run
+
+    arbiter = [s for s in job["steps"] if "Fail the job if any gate failed" in str(s.get("name", ""))]
+    assert arbiter and "steps.pilot.outcome" in str(arbiter[0].get("run", ""))
 
 
 def test_ci_pins_an_explicit_pester_major():
