@@ -65,7 +65,7 @@ These are real, and they are the reason the alternative below was evaluated rath
 
 **What it costs.**
 
-- Two representations of the same code. Every tool that reads `Sapwood.ps1` (all 85 Pester suites, `Compliance.Static.Tests.ps1`, `tools/check_repo.py`, `docs/function-reference.md` generation, the signing procedure) must be taught which one is authoritative.
+- Two representations of the same code. Every tool that reads `Sapwood.ps1` (all 86 Pester suites, `Compliance.Static.Tests.ps1`, `tools/check_repo.py`, `docs/function-reference.md` generation, the signing procedure) must be taught which one is authoritative.
 - The byte-identity test becomes a new failure mode: edit the artifact and the build overwrites you; edit a source and forget to rebuild, and CI fails.
 - Signing still covers the artifact, so the build becomes part of the release path — a step that does not exist today.
 - Section boundaries are not clean seams. The scan-worker scriptblock (section 3) is a self-contained argument-only scriptblock, but the UI sections share `$script:` state and helper ordering; a naive split can produce sources that only work in one concatenation order.

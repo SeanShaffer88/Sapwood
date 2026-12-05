@@ -278,23 +278,38 @@ def test_throw_expectations_are_wildcards_not_exact_matches():
     )
 
 
-def test_ci_restores_fixtures_before_the_integrity_gate():
-    """The suites rewrite tracked fixtures with CRLF, then the gate judges them.
+def test_ci_gates_a_test_run_that_rewrites_tracked_fixtures():
+    """AUDIT.md finding F17: the suites rewrote tracked fixtures with CRLF.
 
-    `git ls-files --eol` reports i/lf w/lf for every fixture, so the committed
-    bytes are LF; on Windows the setup scripts' `Set-Content` rewrote them with
-    CRLF and the LF check failed on files that are pristine in the index.
+    `git ls-files --eol` reported i/lf w/lf for every fixture, so the committed
+    bytes were LF and the integrity gate judged files the test run had rewritten.
+    Restoring the tree healed it and a notice nobody reads is not a control, so
+    drift is now a gate: tracked rewrites fail through the arbiter, untracked
+    scratch is only reported, and the tree is restored either way so the checks
+    that follow see committed bytes.
     """
     steps = {str(step.get("name", "")): step for step in _job(_workflow(), "windows")["steps"]}
     restore = [name for name in steps if "Restore fixtures" in name]
-    assert restore, "the Windows job must restore tests/fixtures before pytest"
-    run = str(steps[restore[0]].get("run", ""))
-    assert "git checkout -- tests/fixtures" in run
-    assert "git status --porcelain -- tests/fixtures" in run
+    assert restore, "the Windows job must check tests/fixtures before pytest"
+    step = steps[restore[0]]
+    run = str(step.get("run", ""))
+
+    assert "git diff --name-only -- tests/fixtures" in run, "tracked rewrites are the defect"
+    assert "git ls-files --others --exclude-standard -- tests/fixtures" in run, (
+        "untracked scratch is legitimate and must not be counted as drift"
+    )
+    assert "::error title=A test run rewrote tracked fixtures::" in run
+    assert "::notice title=Fixture scratch left by the test run::" in run
+    assert "git checkout -- tests/fixtures" in run, "the tree must still be healed"
+    assert "exit 1" in run, "drift must fail, not just annotate"
+
+    assert step.get("id") == "fixtures"
+    assert step.get("continue-on-error") is True, "or the job aborts before pytest runs"
+    assert step.get("if") == "always()"
 
     names = list(steps)
     assert names.index(restore[0]) < names.index("Run pytest bridges against pwsh"), (
-        "the restore must happen before the gate that reads the tree"
+        "the check must happen before the gate that reads the tree"
     )
 
 
@@ -486,7 +501,9 @@ def test_every_pwsh_bridge_pins_the_pester_major_it_needs():
     must precede Invoke-Pester inside the same command string.
     """
     bridges = _bridge_files()
-    assert len(bridges) == 85, "bridge count changed; re-check the Pester pin coverage"
+    # A tripwire, not a fact to keep in sync: when it fires, confirm the new
+    # bridge carries the pin (test_task31_issues_view.py did) and raise the count.
+    assert len(bridges) == 86, "bridge count changed; re-check the Pester pin coverage"
     for path in bridges:
         text = path.read_text(encoding="utf-8")
         assert PESTER_PIN in text, f"{path.name} does not pin Pester to 5.x"
@@ -501,7 +518,12 @@ def test_a_single_step_arbitrates_the_windows_gates():
     assert arbiter, "no arbiter step: a continue-on-error gate could pass silently"
     assert arbiter[0].get("if") == "always()"
     run = str(arbiter[0].get("run", ""))
-    for gate in ("steps.pester.outcome", "steps.pytest.outcome", "steps.analyzer.outcome"):
+    for gate in (
+        "steps.pester.outcome",
+        "steps.fixtures.outcome",
+        "steps.pytest.outcome",
+        "steps.analyzer.outcome",
+    ):
         assert gate in run
     assert "throw" in run
 

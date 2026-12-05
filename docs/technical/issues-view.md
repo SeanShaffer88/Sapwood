@@ -42,7 +42,7 @@ Grid rows are `pscustomobject` instances with `Timestamp` (`Format-SapwoodIssueT
 
 The worker appends new sample rows to each batch from `IssueCursor` through the current sample count. Batches also flush when **issue totals change** even if the sample list did not grow (sample cap), so truncation and summary counts stay current.
 
-On each drain tick, `Update-SapwoodUiDrainSummary` applies the latest `Counts` to `SummaryIssuesText`. `Update-SapwoodIssuesGrid` runs when new issue samples were added or when `Counts` updated issue metadata.
+On each drain tick, `Update-SapwoodUiDrainSummary` applies the latest `Counts` to `SummaryIssuesText` through `Update-SapwoodUiIssueSummaryFromCounts`. `Update-SapwoodIssuesGrid` runs when new issue samples were added or when `Counts` updated issue metadata.
 
 `DetailViewsTabControl` `SelectionChanged` refreshes **Largest Files** or **Issues** only for the active tab (captured `${function:...}` delegates), avoiding a forced Largest Files materialization when switching to Issues without model data.
 
@@ -52,4 +52,4 @@ On each drain tick, `Update-SapwoodUiDrainSummary` applies the latest `Counts` t
 
 ## Tests
 
-`tests/IssuesView.Tests.ps1` (STA): ten sample rows from a store, truncation banner when capped, path detail TextBlock on selection. Pytest bridge: `tests/test_task31_issues_view.py` (when present in the repo).
+`tests/IssuesView.Tests.ps1` (STA): ten sample rows from a store, truncation banner when capped, path detail TextBlock on selection. Pytest bridge: `tests/test_task31_issues_view.py` — contract checks that every function in the API table above is defined, that `Get-SapwoodIssuesUiModel` builds its rows through `Get-SapwoodIssuesGridRowsFromStore` so the suite asserts the shape the UI actually displays, that the drain tick and the tab handler both refresh the grid, that the truncation banner is updated wherever issue state changes, and that a new scan resets it — plus a Pester runner for the suite.

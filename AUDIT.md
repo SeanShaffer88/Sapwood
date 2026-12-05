@@ -761,3 +761,50 @@ The bridge's failure message was `'\x1b[95m\n\x1b[95mStarting discovery in 1 fil
 ### Position
 
 Pester has now been green twice on `windows-latest`. The remaining failures in this run were both in the harness this work added, and both are fixed at their cause rather than at their symptom: a name that did not carry its block, and a timing budget measured once.
+
+---
+
+## 21. Closing F10, and turning the F17 guard into a gate
+
+With CI green, the two Info-level findings and the follow-ups became the remaining work. This section covers what was closed and one thing deliberately left open.
+
+### F10 closed: the Issues tab had a suite and no contract layer
+
+`docs/technical/issues-view.md` ended its Tests section with "Pytest bridge: `tests/test_task31_issues_view.py` (when present in the repo)". It was not present. Tasks 30 and 32 through 39 all have a bridge; 31 was the gap, and the hedge in the doc was an admission of it. Every neighbouring detail view had a Python layer asserting how its functions are wired into the drain tick and the event handlers, while the Issues tab relied on its Pester suite alone.
+
+`tests/test_task31_issues_view.py` now exists: eight contract checks and a Pester runner. Each assertion was read out of `Sapwood.ps1` before it was written, and the wiring claims name the enclosing function, so a call that moves fails with the move visible rather than with a bare substring miss:
+
+- all thirteen functions the doc names are defined;
+- grid rows are materialized `pscustomobject`s with the five documented columns, assigned through `Set-SapwoodGridItemsSourceIfChanged` behind a `Get-SapwoodIssuesGridSignature` / `LastIssuesSignature` gate;
+- `Get-SapwoodIssuesUiModel` builds its rows through `Get-SapwoodIssuesGridRowsFromStore`, so the suite asserts the shape the UI actually displays rather than a private snapshot;
+- `Invoke-SapwoodUiDrainQueueTick` refreshes the grid and appends `UiIssueSamples`; `Invoke-SapwoodUiSelectIssuesTab` selects `IssuesTabItem` and refreshes;
+- `Update-SapwoodIssuesTruncationBanner` is called from all three places issue state changes (`Update-SapwoodIssuesGrid`, `Start-SapwoodUiHostedScan`, `Clear-SapwoodUiInMemoryScanResults`) — a capped scan must not finish with the banner hidden;
+- `Update-SapwoodIssuesPathDetail` is wired in `Invoke-SapwoodRegisterMainWindowEventHandlers`;
+- `Start-SapwoodUiHostedScan` resets every issue field, so a second scan does not inherit the first one's samples.
+
+Writing it turned up two doc inaccuracies. The drain sentence was true but one indirection short: `Update-SapwoodUiDrainSummary` does not write `SummaryIssuesText` itself, it calls `Update-SapwoodUiIssueSummaryFromCounts` (Sapwood.ps1:9700), which does. The doc now names the helper. And `docs/technical/single-file-maintainability.md` said "all 85 Pester suites" — F8's `LargeTreeGuard.Tests.ps1` made that 86.
+
+### The gate that would have caught F10
+
+`check_docs_links` already fails on a broken relative Markdown *link*. F10 survived because the reference was a bare path in prose, not a link. `tools/check_repo.py` gains `check_docs_test_references`: every `tests/….py` and `tests/….ps1` path named in `docs/**` and `README.md` must exist. 276 references scanned. `AUDIT.md` is exempt by name, because an audit records findings — including files that do not exist yet — and this section is itself an example. Mutation-tested by pointing the doc at a nonexistent file: 74 checks became 73 passed, 1 failed, naming both the document and the path.
+
+### A tripwire that fired exactly as designed
+
+`test_every_pwsh_bridge_pins_the_pester_major_it_needs` asserts `len(bridges) == 85`. Adding the 86th bridge failed it. That is the point of a hard-coded count: it forced the check that the new bridge imports Pester with the 5.x bounds *before* `Invoke-Pester`, which it does. The count is now 86 with a comment saying it is a tripwire to re-check, not a fact to keep in sync.
+
+### F17 hardened: the guard is now a gate
+
+Section 18 added a step that restored rewritten fixtures and published a notice. Section 19 showed the notice was not enough — the bridges rewrote them again — and section 20's writers fixed the cause. But restoring the tree also *heals the evidence*: a future platform-dependent writer would produce a notice nobody reads and a green run.
+
+The step now distinguishes the two cases a `git status --porcelain` sweep conflated:
+
+- **tracked rewrites** (`git diff --name-only -- tests/fixtures`) are a defect. Fixtures are committed data. The step emits `::error` naming up to eight paths, restores the tree so the checks that follow still judge committed bytes, and exits non-zero. It carries `id: fixtures` and `continue-on-error: true`, and the arbiter fails the job with `fixture drift`, so pytest still runs and still reports.
+- **untracked scratch** (`git ls-files --others --exclude-standard -- tests/fixtures`) is legitimate — junction markers, generated trees — and is reported as a notice only.
+
+Both git commands were probed against a deliberately dirtied tree to confirm they classify correctly, and the step still runs before pytest, whose own bridges re-run Pester suites; `tools/check_repo.py` inside pytest covers drift introduced there, which is precisely how section 19's failure surfaced.
+
+### Left open, with a reason
+
+**Consolidating the 86 copies of `_resolve_powershell` into a shared helper.** Measured first: 88 files define a resolver in **four** distinct shapes — 69 accept only `pwsh` 7.4+, 14 also accept Windows PowerShell 5.1 (`powershell`, `powershell.exe`), and two files differ from each of those. The two policies are not interchangeable: a bridge that accepts 5.1 does so because it only checks structure, and one that requires 7.4 would fail on a host the product refuses to run on. A shared helper has to express both, and getting that wrong does not fail loudly — it makes `_resolve_powershell()` return `None`, the bridge **skips**, and CI loses coverage while reporting green. That is the F19 failure mode, imported into 88 files at once. It is worth doing as its own change, with the accepted-host set per file diffed before and after, and with the pytest pass/skip split on Windows compared across two runs.
+
+Also still open: F9 (21 empty `catch {}` blocks, Info) and the 443-finding PSScriptAnalyzer baseline, which stays report-only until it is worked down.

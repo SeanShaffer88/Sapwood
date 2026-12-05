@@ -294,23 +294,36 @@ jobs:
         shell: pwsh
         run: python -m pip install --upgrade pip -r requirements-dev.txt
 
-      # Guard, not the fix. Fixture setup scripts now write LF explicitly through
-      # Write-SapwoodFixtureText, so a test run leaves the tree clean on every
-      # platform (AUDIT.md finding F17). Set-Content emits CRLF on Windows and the
-      # integrity gate then judged rewritten files instead of committed ones; this
-      # step reports any remaining drift as an annotation and restores the tree so
-      # the gate sees what is in the index, which is what every other machine
-      # checks out. A non-zero path count means a new platform-dependent writer.
+      # Guard, and now a gate. Fixture setup scripts write LF explicitly through
+      # Write-SapwoodFixtureText, so a test run leaves tracked fixtures byte-identical
+      # on every platform (AUDIT.md finding F17). Set-Content used to emit CRLF on
+      # Windows, the integrity gate then judged rewritten files instead of committed
+      # ones, and this step healed the tree with a notice nobody reads. Fixtures are
+      # committed data: a test run that rewrites them is a defect, so it now fails
+      # the job through the arbiter and names the paths. The tree is still restored
+      # first, so the checks that follow judge the committed bytes. Untracked
+      # scratch -- junction markers, generated trees -- is legitimate and reported
+      # only. This runs before pytest, whose own bridges run Pester suites again;
+      # tools/check_repo.py inside pytest catches drift introduced there.
       - name: Restore fixtures the Pester suites rewrote
+        id: fixtures
         if: always()
+        continue-on-error: true
         shell: pwsh
         run: |
-          $dirty = @(git status --porcelain -- tests/fixtures)
-          Write-Output ("{0} fixture path(s) modified by the test run." -f $dirty.Count)
-          if ($dirty.Count -gt 0) {
-              $listed = ($dirty | Select-Object -First 8) -join '; '
-              Write-Output ("::notice title=Fixtures rewritten by the test run::{0} path(s): {1}" -f $dirty.Count, $listed)
+          $rewritten = @(git diff --name-only -- tests/fixtures)
+          $scratch = @(git ls-files --others --exclude-standard -- tests/fixtures)
+          Write-Output ("{0} tracked fixture path(s) rewritten, {1} untracked scratch path(s)." -f `
+              $rewritten.Count, $scratch.Count)
+          if ($scratch.Count -gt 0) {
+              $listed = ($scratch | Select-Object -First 8 | ForEach-Object { $_ -replace '[\r\n%]', ' ' }) -join '; '
+              Write-Output ("::notice title=Fixture scratch left by the test run::{0} untracked path(s): {1}" -f $scratch.Count, $listed)
+          }
+          if ($rewritten.Count -gt 0) {
+              $listed = ($rewritten | Select-Object -First 8 | ForEach-Object { $_ -replace '[\r\n%]', ' ' }) -join '; '
+              Write-Output ("::error title=A test run rewrote tracked fixtures::{0} path(s): {1}. Fixtures are committed data -- write them through Write-SapwoodFixtureText so every platform produces the same bytes. Restored, so the checks that follow judge the committed tree." -f $rewritten.Count, $listed)
               git checkout -- tests/fixtures
+              exit 1
           }
 
       - name: Run pytest bridges against pwsh
@@ -378,6 +391,7 @@ jobs:
         run: |
           $failed = @()
           if ('${{ steps.pester.outcome }}' -ne 'success') { $failed += 'Pester' }
+          if ('${{ steps.fixtures.outcome }}' -ne 'success') { $failed += 'fixture drift' }
           if ('${{ steps.pytest.outcome }}' -ne 'success') { $failed += 'pytest' }
           if ('${{ steps.analyzer.outcome }}' -ne 'success') { $failed += 'PSScriptAnalyzer' }
           if ($failed.Count -gt 0) {

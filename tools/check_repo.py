@@ -374,6 +374,37 @@ def check_docs_links(gate: Gate) -> None:
     gate.expect(not broken, "every relative Markdown link resolves", "; ".join(broken[:8]))
 
 
+def check_docs_test_references(gate: Gate) -> None:
+    """Every test file a document names must exist.
+
+    `docs/technical/issues-view.md` pointed at `tests/test_task31_issues_view.py`
+    with the hedge "when present in the repo", and it was not present: the Issues
+    tab was the only detail view with a Pester suite and no pytest contract layer
+    (AUDIT.md finding F10). A relative Markdown *link* to a missing file is caught
+    above; a bare path in prose is not, which is how that reference survived.
+    AUDIT.md is exempt because it records findings, including files that do not
+    exist yet.
+    """
+    gate.section("Documentation test references")
+    pattern = re.compile(r"tests[/\\][\w./\\-]+\.(?:py|ps1)")
+    missing: list[str] = []
+    referenced = 0
+    for document in iter_markdown_documents():
+        if document.name == "AUDIT.md":
+            continue
+        for match in pattern.findall(read_text(document)):
+            referenced += 1
+            relative = match.replace("\\", "/")
+            if not (ROOT / relative).is_file():
+                missing.append(f"{document.relative_to(ROOT).as_posix()} -> {relative}")
+    gate.expect(referenced > 0, "the documents name test files")
+    gate.expect(
+        not missing,
+        "every test file named in the docs exists",
+        "; ".join(sorted(set(missing))[:8]),
+    )
+
+
 def script_section_ranges() -> list[tuple[str, int, int]]:
     """``(section name, first line, last line)`` from the ``# Section:`` banners."""
     lines = read_text(SCRIPT).splitlines()
@@ -525,6 +556,7 @@ def main() -> int:
     check_fixture_manifests(gate)
     check_generator_guard(gate)
     check_docs_links(gate)
+    check_docs_test_references(gate)
     check_function_reference(gate)
     check_docs_index_coverage(gate)
     check_ci_present(gate)
