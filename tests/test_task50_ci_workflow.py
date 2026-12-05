@@ -528,5 +528,6 @@ def test_ci_names_the_tests_it_skipped():
     text = _step_text(_job(_workflow(), "windows"))
     assert "::notice title=Pester skipped tests::" in text
     assert "$_.Result -eq 'Skipped'" in text, "the notice must come from the test results"
-    assert "$_.ExpandedName" in text, "name the test, not just the suite"
+    assert "$_.Block.Name" in text, "name the suite as well as the test"
+    assert "$_.Name" in text, "name the test, not just the suite"
     assert "Select-Object -First 12" in text, "an annotation has a length limit"

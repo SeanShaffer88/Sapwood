@@ -46,11 +46,20 @@ def _resolve_powershell(min_major: int = 7, min_minor: int = 4) -> Path | None:
 
 
 def _pester_summary(result: subprocess.CompletedProcess[str]) -> dict:
-    """Reads the PESTER_JSON line the bridge command emits."""
+    """Reads the PESTER_JSON line the bridge command emits.
+
+    `ConvertTo-Json` collapses a one-element array to a bare object, so `tests` is
+    normalised to a list here rather than at every call site.
+    """
     for line in (result.stdout + result.stderr).splitlines():
         line = line.strip()
         if line.startswith("PESTER_JSON:"):
-            return json.loads(line[len("PESTER_JSON:") :])
+            summary = json.loads(line[len("PESTER_JSON:") :])
+            tests = summary.get("tests")
+            if isinstance(tests, dict):
+                tests = [tests]
+            summary["tests"] = tests or []
+            return summary
     raise AssertionError(f"the bridge emitted no Pester summary: {result.stdout[-500:]}")
 
 
@@ -64,7 +73,9 @@ def _run_pester(ps: Path, pester_path: Path) -> subprocess.CompletedProcess[str]
         f"$r = Invoke-Pester -Path '{pester_path.as_posix()}' -PassThru; "
         "$summary = [pscustomobject]@{ total = $r.TotalCount; passed = $r.PassedCount; "
         "failed = $r.FailedCount; skipped = $r.SkippedCount; "
-        "tests = @($r.Tests | ForEach-Object { $_.ExpandedName }) } | ConvertTo-Json -Compress -Depth 4; "
+        "tests = @($r.Tests | ForEach-Object { [pscustomobject]@{ "
+        "block = $(if ($null -ne $_.Block) { $_.Block.Name } else { '' }); "
+        "name = $_.Name; result = $_.Result } }) } | ConvertTo-Json -Compress -Depth 5; "
         "Write-Output ('PESTER_JSON:' + $summary); "
         "if ($null -eq $r -or $r.FailedCount -gt 0) { exit 1 } else { exit 0 }"
     )
@@ -101,8 +112,12 @@ def test_snapshot_reader_pester():
     summary = _pester_summary(result)
     assert summary["failed"] == 0, summary
     assert summary["total"] > 0, "the suite discovered no tests"
-    readers = [name for name in summary["tests"] if name.startswith("Read-SapwoodSnapshotFile")]
-    assert readers, f"the reader suite did not run; discovered: {summary['tests']}"
+    # Pester 5.9.2 reports ExpandedName as the leaf name only, so the block has to
+    # be carried separately or nothing identifies which Describe ran.
+    blocks = {test.get("block") for test in summary["tests"]}
+    assert "Read-SapwoodSnapshotFile" in blocks, (
+        f"the reader suite did not run; blocks discovered: {sorted(str(b) for b in blocks)}"
+    )
 
 
 def test_pester_summary_parses_the_bridge_line_without_powershell():
@@ -112,7 +127,9 @@ def test_pester_summary_parses_the_bridge_line_without_powershell():
         "passed": 9,
         "failed": 0,
         "skipped": 0,
-        "tests": ["Read-SapwoodSnapshotFile.rejects version 2"],
+        "tests": [
+            {"block": "Read-SapwoodSnapshotFile", "name": "rejects version 2", "result": "Passed"},
+        ],
     }
     stdout = "\x1b[95mStarting discovery in 1 files.\x1b[0m\nPESTER_JSON:" + json.dumps(payload) + "\n"
     result = subprocess.CompletedProcess(args=[], returncode=0, stdout=stdout, stderr="")
@@ -132,7 +149,18 @@ def test_the_bridge_command_reports_a_structured_result():
     depended on verbosity and on tests failing. It now reads counts and expanded
     test names from the returned object.
     """
-    source = (ROOT / "tests" / "test_phase2_43_snapshot_reader.py").read_text(encoding="utf-8")
+    source = Path(__file__).read_text(encoding="utf-8")
     assert "PESTER_JSON:" in source
-    assert "$r.Tests | ForEach-Object { $_.ExpandedName }" in source
+    assert "$_.Block.Name" in source, "a test name alone does not say which Describe ran"
     assert "$r.FailedCount" in source
+
+
+def test_pester_summary_normalises_a_single_test_to_a_list():
+    """ConvertTo-Json drops the array wrapper when there is only one element."""
+    payload = {"total": 1, "passed": 1, "failed": 0, "skipped": 0,
+               "tests": {"block": "Read-SapwoodSnapshotFile", "name": "rejects version 2", "result": "Passed"}}
+    result = subprocess.CompletedProcess(
+        args=[], returncode=0, stdout="PESTER_JSON:" + json.dumps(payload) + "\n", stderr=""
+    )
+    summary = _pester_summary(result)
+    assert summary["tests"] == [payload["tests"]]

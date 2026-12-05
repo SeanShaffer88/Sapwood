@@ -723,3 +723,41 @@ This was the only bridge asserting on PowerShell's console text; the other ten a
 ### Position
 
 Four CI runs took the repository from *no suite ever observed running anywhere* to 392 tests discovered, 389 passing and none failing on `windows-latest`, with both Rust jobs, the Linux integrity gate, the parser check over all 86 suites and `Sapwood.ps1`, and the Error-severity analyzer gate green. F1 — no continuous integration — is closed. The remaining known-red items are report-only baselines, not failures: 443 PSScriptAnalyzer findings at Warning and Information severity (198 `PSUseOutputTypeCorrectly`, 125 `PSAvoidAssignmentToAutomaticVariable`, 117 `PSReviewUnusedParameter`), and F9's 21 empty `catch {}` blocks.
+
+---
+
+## 20. Fifth full run: Pester green again, and two ways a green suite still fails CI
+
+Run `47576978742`, commit `20e01e4`. Pester: **392 discovered, 389 passed, 0 failed** — the second consecutive run with every suite green, which is the repeat the first one needed. Both Rust jobs, the Linux integrity gate, the parser check and the Error-severity analyzer passed. The arbiter failed on pytest alone, and the step list reads paradoxically: every gate step shows `success` because `continue-on-error: true` reports a *conclusion* of success while the *outcome* stays failure. The arbiter reads `outcome`, which is exactly what it is for.
+
+### F19's annotation paid for itself immediately, and corrected the code that shipped with it
+
+```
+[notice] Pester skipped tests: 3 skipped: rejects a directory symlink root when the
+fixture was created; skips a symlink file when the fixture was created; runs a signed
+Sapwood.ps1 copy under AllSigned without breaking the signature
+```
+
+Two of the three were unknown until now: the runner could not create a symbolic link, so `PathValidation`'s directory-symlink root and `ReparsePolicy`'s symlink file both skipped. That is real coverage CI does not have, and it is now stated rather than inferred. The third is F18's deliberate skip.
+
+The names also exposed a wrong assumption in the code section 19 shipped. `$test.ExpandedName` is the **leaf name only** on Pester 5.9.2, not `Describe.Context.It`. The annotation was readable but did not say which suite lost the coverage, and `test_phase2_43_snapshot_reader`'s new assertion — which looks for a test whose expanded name starts with `Read-SapwoodSnapshotFile` — failed outright, because no expanded name contains a block name. Both now carry `$_.Block.Name` explicitly: the annotation reads `PathValidation.rejects a directory symlink root …`, and the bridge emits `{block, name, result}` per test and asserts on the set of blocks. `ConvertTo-Json` collapses a one-element array to a bare object, so the parser normalises `tests` to a list and a gate covers that case.
+
+### F20 (Medium) — a wall-clock budget on a shared runner measures the runner
+
+`GridMaterialization`'s `sorts ten thousand rows in under two seconds` **passed in the Pester step and failed in the pytest bridge**, same machine, minutes apart: 4.36s against a 2s budget. The suite ran twice because the bridge re-runs it, and the second measurement landed on a loaded host. Nothing about the product changed between the two numbers.
+
+The budget is published in `docs/technical/grid-materialization.md` ("10k file rows under root in under 2 seconds"), so the number stays. The measurement changed: three attempts, each timing a fresh `Copy-SapwoodCompactModelLists` copy, keeping the best. CPU a neighbour steals cannot fail it, and a genuine regression is slow all three times. The assertion also moved from `($sw.Elapsed.TotalSeconds -lt 2) | Should -Be $true` — which reported only `Expected $true, but got $false` — to `$bestSeconds | Should -BeLessThan 2`, so a failure carries the seconds.
+
+Two gates hold it: `test_the_wall_clock_budget_takes_the_best_of_several_attempts` requires the attempt loop and checks the ordering *copy → start → stop* inside it, because timing a reused list would measure a warm cache instead of the product; `test_the_documented_grid_budget_matches_the_suite` pins the suite's `2` to the doc's published sentence. Both were mutation-tested by reverting the suite to a single cold measurement.
+
+Three other budgets of this class exist and were left alone because they did not flake: `CancelThroughput` (5s wall clock for a headless cancel over 5,000 files), `Shutdown` (10s), and `RepeatScan.Memory` (working-set growth, which a shared runner makes meaningless rather than noisy). The best-of-N pattern is now in the repository for when they do.
+
+`docs/manual-testing.md` gained the grid row, a paragraph on why budgeted tests take several attempts, and the named-skip list for `windows-latest`.
+
+### Diagnosability, again
+
+The bridge's failure message was `'\x1b[95m\n\x1b[95mStarting discovery in 1 files.\x1b[0m …'`: Pester colourises its console output, and the annotation reached the assertion only after the discovery banner. `test_task28_grid_materialization` now strips ANSI sequences before putting subprocess output in a message. The lesson from section 17 generalises — a diagnostic that is technically complete and practically unreadable is not a diagnostic.
+
+### Position
+
+Pester has now been green twice on `windows-latest`. The remaining failures in this run were both in the harness this work added, and both are fixed at their cause rather than at their symptom: a name that did not carry its block, and a timing budget measured once.

@@ -289,9 +289,14 @@ Heavier files, if you run Pester across `tests\`:
 | `tests\M1.Scanner.Tests.ps1` | Manifest totals, hidden/system, reparse skip, access denied. `-Tag Slow` builds a 2,500-file tree |
 | `tests\CancelThroughput.Tests.ps1` | Headless cancel against a 5,000-file flat directory |
 | `tests\RepeatScan.Memory.Tests.ps1` | Five headless scans and five window open/close cycles |
-| `tests\Signing.Tests.ps1` | Windows-only AllSigned smoke with a temporary self-signed cert |
+| `tests\GridMaterialization.Tests.ps1` | 10,000 grid rows against a 2-second wall-clock budget, measured best of three |
+| `tests\Signing.Tests.ps1` | Windows-only AllSigned smoke with a temporary self-signed cert. Skips on GitHub Actions: publishing to the Root store raises a security dialog nobody can answer there |
 | `tests\LargeTreeGuard.Tests.ps1` | Golden-manifest guard in `Generate-LargeTree.ps1`; builds a 40-file scratch tree |
 | `tests\Invoke-PerformanceBenchmark.ps1` | Metrics script; the 100k tree is manual |
+
+Three of these assert a wall-clock budget or a memory ceiling, and on a shared runner such a measurement is the runner's as much as the product's. CI run `47576978742` passed the 10,000-row grid sort in the Pester step and then measured 4.36s against its 2s budget in the pytest bridge, on the same machine minutes later. Budgets like that take the best of several attempts rather than a single cold one, and the published number in `docs/technical/grid-materialization.md` stays the budget — `tests/test_task28_grid_materialization.py` pins the two together.
+
+A test that skips reports green, so CI names every skip in a `Pester skipped tests` annotation instead of only counting it. On `windows-latest` three tests skip: `PathValidation`'s directory-symlink root and `ReparsePolicy`'s symlink file, because the runner could not create a symbolic link, and `Signing`'s AllSigned integration test, for the dialog reason above. A skip you did not intend is usually a Discovery-phase variable that evaluated to null — see `AUDIT.md` sections 17 and 19.
 
 `pytest.ini` keeps pytest from walking `tests\fixtures`, including any access-denied directories the fixtures create.
 

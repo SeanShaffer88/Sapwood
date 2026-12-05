@@ -186,8 +186,12 @@ jobs:
           # without costing the run. Every -Skip: in the suites guards something a
           # host may lack, so name what this host skipped instead of only counting
           # it. AUDIT.md finding F19.
-          $skipped = @($result.Tests | Where-Object { $_.Result -eq 'Skipped' } | ForEach-Object { $_.ExpandedName })
-          $listed = @($skipped | Select-Object -First 12 | ForEach-Object { $_ -replace '[\r\n%:]', ' ' })
+          # ExpandedName is the leaf name only on Pester 5.9.2, which does not say
+          # which suite lost the coverage, so carry the block name with it.
+          $skipped = @($result.Tests | Where-Object { $_.Result -eq 'Skipped' } | ForEach-Object {
+              if ($null -ne $_.Block) { '{0}.{1}' -f $_.Block.Name, $_.Name } else { $_.Name }
+          })
+          $listed = @($skipped | Select-Object -First 12 | ForEach-Object { $_ -replace '[\r\n%]', ' ' })
           if ($listed.Count -gt 0) {
               Write-Output ("::notice title=Pester skipped tests::{0} skipped: {1}" -f $skipped.Count, ($listed -join '; '))
           } else {
