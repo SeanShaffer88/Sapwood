@@ -4,6 +4,31 @@ param()
 
 $ErrorActionPreference = 'Stop'
 
+function Write-SapwoodFixtureText {
+    # Fixture trees are committed with LF endings and UTF-8 without a BOM, which
+    # is exactly what Set-Content -Encoding utf8 produces on Linux and macOS. On
+    # Windows the same call emits CRLF, so a test run left tracked fixtures dirty
+    # and the repository integrity gate judged the rewritten bytes instead of the
+    # committed ones. Every fixture write goes through here so all platforms
+    # produce byte-identical fixtures. See AUDIT.md finding F17.
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)]
+        [string] $LiteralPath,
+
+        [Parameter(Mandatory)]
+        [AllowEmptyString()]
+        [string] $Text
+    )
+
+    $normalised = $Text -replace "`r`n", "`n"
+    if (-not $normalised.EndsWith("`n")) {
+        $normalised += "`n"
+    }
+
+    [System.IO.File]::WriteAllText($LiteralPath, $normalised, [System.Text.UTF8Encoding]::new($false))
+}
+
 $fixtureDir = $PSScriptRoot
 $treeRoot = Join-Path $fixtureDir 'tree'
 
@@ -67,8 +92,7 @@ $manifest = [ordered]@{
 }
 
 $manifestPath = Join-Path $fixtureDir 'expected-logical.json'
-$manifest | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath $manifestPath -Encoding utf8
-
+Write-SapwoodFixtureText -LiteralPath $manifestPath -Text ($manifest | ConvertTo-Json -Depth 5)
 [pscustomobject]@{
     TreeRoot     = $treeRoot
     ManifestPath = $manifestPath

@@ -670,3 +670,56 @@ These are not regressions and not migration damage. They are assertions that wer
 ### Position
 
 The repository went from *no suite ever observed running on a machine* to 392 tests discovered and 381 passing on `windows-latest`, with both Rust jobs, the Linux integrity gate, the PowerShell parse check over all 86 suites and `Sapwood.ps1`, and the Error-severity analyzer gate green. Every remaining failure has a name, a message and a cause recorded above.
+
+---
+
+## 19. Fourth full run: every Pester suite green
+
+Run `47575216019` on `windows-latest`, PowerShell 7.6.10, Pester 5.9.2:
+
+```
+[notice] Pester totals: 392 tests discovered, 389 passed, 0 failed
+Per-suite diagnosis: skipped (no unhealthy suite to report)
+```
+
+All 86 suites ran and all 86 passed. The five failures from section 18 are gone: the two `-Throw` expectations now match with wildcards, the shared helper is dashed, and the Root-store signing test skips instead of hanging on a dialog nobody can answer.
+
+Two pytest bridges still failed, and both were defects in the tooling written during this work rather than in the product or the suites.
+
+### F19 (Medium) — a skipped test reports green, and the only trace was a count
+
+Fixing F18 removed one test from CI's coverage of the `AllSigned` path. Nothing said so: the totals line reported `392 discovered, 389 passed, 0 failed`, and the three-test difference was invisible. That is the same failure mode the zero-discovery floor exists to catch, one level down — a container that discovers no tests passes silently, and a test that skips passes silently.
+
+Three tests skipped on that run. One is `Signing.Tests.ps1`'s `runs a signed Sapwood.ps1 copy under AllSigned without breaking the signature`, by design (F18). The other two are among the five environment-guarded `-Skip:` conditions in `PathValidation.Tests.ps1` and `ReparsePolicy.Tests.ps1`, which turn on whether the runner could create a symbolic link and reach a localhost admin share.
+
+The Pester step now emits a `Pester skipped tests` annotation naming each skipped test by its expanded name, capped at twelve, or `none`. `test_ci_names_the_tests_it_skipped` requires the notice to come from `$result.Tests` where `Result -eq 'Skipped'` and to name tests rather than count them, so a deliberate skip stays visible and an accidental one — a Discovery-phase variable that evaluated to null — is caught by name instead of by inference.
+
+### The LF gate failed a second time, and the first fix was the wrong layer
+
+`test_task55_repo_integrity_gate` failed again on the same six fixtures, *after* the restore step had run and reported restoring them. The reason is that the pytest bridges also run Pester suites through `pwsh`, so the fixture setup scripts executed a second time during pytest and rewrote the files with CRLF again. Restoring the tree before pytest protected the tree from the first run only; the gate ran inside the second.
+
+`git ls-files --eol` reports `i/lf w/lf` for all six, so the repository was never wrong — a test run was dirtying it. The fix belongs in the writers. Ten write sites across seven fixture scripts used `Set-Content -Encoding utf8`, which emits UTF-8 without a BOM on every platform but terminates lines with `[Environment]::NewLine`. Each now goes through `Write-SapwoodFixtureText`, which normalises CRLF to LF, guarantees exactly one trailing newline and writes through `[System.IO.File]::WriteAllText` with `UTF8Encoding($false)`. The committed fixtures are LF with one trailing newline and 8, 7, 7, 358, 377 and 469 bytes respectively, so the output is byte-identical to what `Set-Content` already produced on Linux and macOS.
+
+Two gates hold this: `test_fixture_writers_emit_lf_so_a_test_run_leaves_the_tree_clean` rejects `Set-Content`, `Out-File` and `Add-Content` in code lines anywhere under `tests/fixtures/`, and `test_the_lf_fixture_helper_pins_both_line_endings_and_the_bom` checks the helper's four load-bearing details in all seven writers. The first was mutation-tested by putting a `Set-Content` back.
+
+The CI restore step stays, re-labelled as a guard: it reports how many fixture paths a run modified and restores them, so any future platform-dependent writer surfaces as an annotation naming the paths rather than as a confusing integrity failure. `test_task56`'s ordering gate was updated to follow the manifest write to its new call site.
+
+*The invariant worth stating:* a test run must leave the working tree clean. Two gates in this repository judge files by their bytes — the LF/no-BOM policy and the golden CSV comparison — and both are only meaningful if nothing rewrites the tree underneath them.
+
+### A bridge assertion that depended on the suite failing
+
+`test_phase2_43_snapshot_reader` asserted `"Read-SapwoodSnapshotFile" in (result.stdout + result.stderr)`. Pester 5's console output at normal verbosity names tests only when they fail, so the function name reached stdout *because* four tests in that suite were failing. When they started passing, the assertion started failing — a test that could only pass while the product was broken.
+
+The bridge now emits its own machine-readable line, `PESTER_JSON:` with total, passed, failed, skipped and the expanded names of every test, and the assertion reads counts and names from it: no failures, at least one test discovered, and at least one expanded name under `Read-SapwoodSnapshotFile`. Three gates cover the parser without `pwsh`, so they run on the Linux job too where every bridge skips: it parses a synthetic line out of noisy ANSI output, it fails loudly when the line is missing, and the bridge command is required to report a structured result.
+
+This was the only bridge asserting on PowerShell's console text; the other ten assertions of that shape read output from `tools/report_failures.py` and `tools/check_repo.py`, which is text this repository defines.
+
+### Loose ends closed
+
+- The discovery floor moved from the static It-block count (388) to the total CI actually observed (392 = 388 − 1 `<Label>` placeholder + 5 `-ForEach` cases). `test_ci_enforces_a_floor_on_discovered_tests` now pins the floor to that arithmetic and fails if the static count drifts, naming the `Pester totals` annotation as the source of truth for a new value.
+- The 5.x pin in `ci.yml` is no longer provisional. F16 is resolved by the migration itself; the bounds stay explicit because autoloading picks the newest available major and Pester 6 changes Discovery scoping again.
+- `README.md`, `tests/README.md` and `docs/manual-testing.md` no longer claim that no Pester version runs the suites. `tests/README.md` records the three migration conventions and the two traps that are easy to repeat: helper scripts under `fixtures/` are subject to the same rules because suites dot-source them, and fixture writes must go through the LF helper.
+
+### Position
+
+Four CI runs took the repository from *no suite ever observed running anywhere* to 392 tests discovered, 389 passing and none failing on `windows-latest`, with both Rust jobs, the Linux integrity gate, the parser check over all 86 suites and `Sapwood.ps1`, and the Error-severity analyzer gate green. F1 — no continuous integration — is closed. The remaining known-red items are report-only baselines, not failures: 443 PSScriptAnalyzer findings at Warning and Information severity (198 `PSUseOutputTypeCorrectly`, 125 `PSAvoidAssignmentToAutomaticVariable`, 117 `PSReviewUnusedParameter`), and F9's 21 empty `catch {}` blocks.

@@ -52,6 +52,63 @@ def _write_csv_file_body() -> str:
     return match.group(0)
 
 
+PLATFORM_WRITERS = ("Set-Content", "Out-File", "Add-Content")
+WRITER_SCRIPTS = (
+    FIXTURES / "enumeration" / "Setup-EnumerationFixtures.ps1",
+    FIXTURES / "hidden-system" / "Setup-HiddenSystemFixture.ps1",
+    FIXTURES / "path-validation" / "Setup-PathValidationFixtures.ps1",
+    FIXTURES / "reparse-cases" / "Setup-ReparseCasesFixture.ps1",
+    FIXTURES / "standard-tree" / "Setup-StandardTreeFixture.ps1",
+    FIXTURES / "Generate-FlatDir.ps1",
+    FIXTURES / "Generate-LargeTree.ps1",
+)
+
+
+def _code_lines(path: Path) -> list[tuple[int, str]]:
+    """Numbered lines of a PowerShell file with `#` comments removed."""
+    out = []
+    for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+        if line.lstrip().startswith("#"):
+            continue
+        out.append((number, line))
+    return out
+
+
+def test_fixture_writers_emit_lf_so_a_test_run_leaves_the_tree_clean():
+    """AUDIT.md finding F17: Set-Content writes CRLF on Windows.
+
+    Six tracked fixtures were left modified with platform line endings after the
+    Pester run, and the repository integrity gate judged those rewritten bytes
+    instead of the committed ones. `git ls-files --eol` reports `i/lf w/lf` for
+    all six, so the repository was never wrong -- the test run was.
+    """
+    offenders = []
+    for path in sorted(FIXTURES.rglob("*.ps1")):
+        for number, line in _code_lines(path):
+            for writer in PLATFORM_WRITERS:
+                if re.search(rf"(?<![\w-]){writer}\b", line):
+                    offenders.append(f"{path.relative_to(ROOT).as_posix()}:{number} {writer}")
+    assert not offenders, (
+        "fixture scripts must write through Write-SapwoodFixtureText so every "
+        "platform produces byte-identical fixtures: " + "; ".join(offenders)
+    )
+
+
+def test_the_lf_fixture_helper_pins_both_line_endings_and_the_bom():
+    """The helper is the only thing standing between the tree and the platform."""
+    for path in WRITER_SCRIPTS:
+        text = path.read_text(encoding="utf-8")
+        helper = "function Write-SapwoodFixtureText"
+        assert helper in text, f"{path.name} does not define the LF helper"
+        body = text.split(helper, 1)[1]
+        assert "-replace \"`r`n\", \"`n\"" in body, f"{path.name} does not normalise CRLF"
+        assert "EndsWith(\"`n\")" in body, f"{path.name} does not guarantee a trailing newline"
+        assert "[System.Text.UTF8Encoding]::new($false)" in body, (
+            f"{path.name} must write UTF-8 without a BOM, matching -Encoding utf8 in PowerShell 7"
+        )
+        assert "[System.IO.File]::WriteAllText" in body, f"{path.name} does not write through .NET"
+
+
 def test_golden_fixture_carries_the_bom():
     raw = GOLDEN.read_bytes()
     assert raw.startswith(UTF8_BOM), (

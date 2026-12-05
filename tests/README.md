@@ -2,7 +2,13 @@
 
 Three layers, all run by `.github/workflows/ci.yml` on every push and pull request: the Pester suites plus a PowerShell parser check and PSScriptAnalyzer on Windows, `cargo test` for `rust/` on Linux and Windows, and the repository integrity gate (`tools/check_repo.py`) on Linux. `python -m pytest` runs on the Windows job, because the bridges shell out to a WPF-capable `pwsh`; on Linux they execute and fail rather than skip.
 
-**No Pester version currently runs these suites green.** They are written for Pester 4 semantics: all 86 use the dash-less `Should Be` form (1,653 assertions, none dashed), 79 dot-source `Sapwood.ps1` at file level, 58 define helper functions at file level, and all 86 assign file-level variables that blocks read. Pester 5 and 6 execute file-level code during Discovery only, so during Run those functions are undefined and those variables are null. Pester 6 additionally removed the dash-less syntax outright. `AUDIT.md` finding F16 records the evidence and the three candidate fixes. Which suites are slow or environment-sensitive: [../docs/manual-testing.md](../docs/manual-testing.md).
+**All 86 suites run green on Pester 5.9.2**: CI run `47575216019` on `windows-latest` discovered 392 tests, passed 389, failed none and skipped three. The suites follow three conventions, each enforced by `test_task50_ci_workflow.py`:
+
+- the header — dot-sourcing `Sapwood.ps1`, helper functions, fixture setup — lives in a file-level `BeforeAll`, because Pester 5 runs file-level code during Discovery only, so during Run those functions are undefined and those variables are null;
+- assertions use the dashed form (`Should -Be`); Pester 5 rejects `Should Be` with `Cannot retrieve the dynamic parameters for the cmdlet`;
+- anything a `-Skip:`, `-Tag:` or `-ForEach:` reads stays at file level, since Pester evaluates those during Discovery as well. A function call there fails the whole container; a variable read evaluates to null and skips the test silently.
+
+Helper scripts under `fixtures/` are held to the same rules because suites dot-source them. One that was missed — `fixtures/Common-SliceInvariantHelpers.ps1` — failed two suites with a message that named neither the helper nor the real cause. Fixture setup scripts write through `Write-SapwoodFixtureText`, which emits LF and no BOM, so a test run leaves tracked fixtures byte-identical on every platform instead of dirtying them with Windows line endings. `AUDIT.md` sections 15 to 19 record the migration and what each run proved. Which suites are slow or environment-sensitive: [../docs/manual-testing.md](../docs/manual-testing.md).
 
 ## Static compliance
 

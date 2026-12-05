@@ -63,7 +63,9 @@ def test_guard_runs_before_any_file_is_touched():
     guard = text.find("Refusing to overwrite the committed golden manifest")
     destructive = text.find("Remove-Item -LiteralPath $treeRoot")
     created = text.find("New-Item -ItemType Directory -Path $treeRoot")
-    written = text.find("Set-Content -LiteralPath $manifestPath")
+    # The manifest write goes through the LF fixture helper: Set-Content emits
+    # CRLF on Windows and dirtied the committed manifest. AUDIT.md finding F17.
+    written = text.find("Write-SapwoodFixtureText -LiteralPath $manifestPath")
     assert 0 < guard < destructive < created < written, (
         f"guard at {guard}, delete at {destructive}, create at {created}, write at {written}"
     )

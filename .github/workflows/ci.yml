@@ -108,8 +108,11 @@ jobs:
       # 4 semantics -- file-level dot-sourcing, file-level variables and helper
       # functions -- and Pester 5 and 6 both run file-level code during Discovery
       # only, so during Run the functions are undefined and the variables null.
-      # AUDIT.md finding F16 records the evidence and three candidate fixes; the
-      # 5.x bounds below are provisional until one is chosen.
+      # AUDIT.md finding F16 records the evidence. The chosen fix is the migration
+      # itself (section 15): every suite now keeps its setup in BeforeAll and uses
+      # dashed assertions, so Pester 5.9.2 runs all 86 suites green. The bounds stay
+      # explicit because autoloading picks the newest available major, and Pester 6
+      # changes Discovery scoping again.
       - name: Install Pester 5.x and PSScriptAnalyzer
         shell: pwsh
         run: |
@@ -179,14 +182,29 @@ jobs:
           Write-Output ("::notice title=Pester totals::{0} tests discovered, {1} passed, {2} failed" -f `
               $result.TotalCount, $result.PassedCount, $result.FailedCount)
 
+          # A skipped test reports green, so unlike a failure it can cost coverage
+          # without costing the run. Every -Skip: in the suites guards something a
+          # host may lack, so name what this host skipped instead of only counting
+          # it. AUDIT.md finding F19.
+          $skipped = @($result.Tests | Where-Object { $_.Result -eq 'Skipped' } | ForEach-Object { $_.ExpandedName })
+          $listed = @($skipped | Select-Object -First 12 | ForEach-Object { $_ -replace '[\r\n%:]', ' ' })
+          if ($listed.Count -gt 0) {
+              Write-Output ("::notice title=Pester skipped tests::{0} skipped: {1}" -f $skipped.Count, ($listed -join '; '))
+          } else {
+              Write-Output "::notice title=Pester skipped tests::none"
+          }
+
           # A suite that discovers zero tests reports as a pass, which is the worst
           # failure mode of the F16 migration: file-level data that feeds a
           # Discovery-phase foreach must stay at file level, and getting that wrong
-          # silently empties the suite instead of failing it. 388 is the static
-          # count of It blocks across tests/*.Tests.ps1; -ForEach can only raise the
-          # runtime total, never lower it. tools/check_repo.py keeps the floor honest.
-          if ($result.TotalCount -lt 388) {
-              Write-Output ("::error title=Pester discovered too few tests::{0} of an expected 388+. A suite is probably discovering zero tests -- check that its Discovery-phase data is still at file level." -f $result.TotalCount)
+          # silently empties the suite instead of failing it. The suites declare
+          # 388 static It blocks; Compliance.Static's '<Label>' placeholder is not a
+          # test and its single -ForEach It expands to 5 cases, so the runtime total
+          # is 392 -- which is what windows-latest discovered and passed in full
+          # (run 47575216019). tools/check_repo.py keeps the count honest and
+          # tests/test_task50_ci_workflow.py pins this floor to it.
+          if ($result.TotalCount -lt 392) {
+              Write-Output ("::error title=Pester discovered too few tests::{0} of an expected 392+. A suite is probably discovering zero tests -- check that its Discovery-phase data is still at file level." -f $result.TotalCount)
               exit 1
           }
           "failed=$($result.FailedCount)" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
@@ -272,12 +290,13 @@ jobs:
         shell: pwsh
         run: python -m pip install --upgrade pip -r requirements-dev.txt
 
-      # The Pester suites regenerate parts of tests/fixtures through their setup
-      # scripts, and Set-Content emits CRLF on Windows, so tracked fixture files
-      # are left modified with platform line endings. The repository integrity gate
-      # then judges those rewritten files instead of the committed ones and fails
-      # the LF check. Restore the tree first: the gate must see what is in the
-      # index, which is what every other machine checks out. AUDIT.md finding F17.
+      # Guard, not the fix. Fixture setup scripts now write LF explicitly through
+      # Write-SapwoodFixtureText, so a test run leaves the tree clean on every
+      # platform (AUDIT.md finding F17). Set-Content emits CRLF on Windows and the
+      # integrity gate then judged rewritten files instead of committed ones; this
+      # step reports any remaining drift as an annotation and restores the tree so
+      # the gate sees what is in the index, which is what every other machine
+      # checks out. A non-zero path count means a new platform-dependent writer.
       - name: Restore fixtures the Pester suites rewrote
         if: always()
         shell: pwsh

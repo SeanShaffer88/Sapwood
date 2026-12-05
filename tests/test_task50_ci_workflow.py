@@ -160,6 +160,15 @@ IT_BLOCK = re.compile(r"^\s*It\s+['\"]", re.M)
 # cannot report as a pass.
 FLOOR = re.compile(r"\$result\.TotalCount -lt (\d+)")
 
+# CI run 47575216019 on windows-latest: 392 tests discovered, 389 passed,
+# 0 failed, 3 skipped. The suites declare 388 static It blocks; Compliance.Static's
+# '<Label>' placeholder is not a test and its single -ForEach It expands to five
+# cases, so the runtime total is 388 - 1 + 5.
+STATIC_ITS = 388
+PLACEHOLDER_ITS = 1
+FOR_EACH_CASES = 5
+OBSERVED_DISCOVERY_TOTAL = STATIC_ITS - PLACEHOLDER_ITS + FOR_EACH_CASES
+
 
 def _suite_paths() -> list[Path]:
     return sorted((ROOT / "tests").glob("*.Tests.ps1"))
@@ -415,8 +424,10 @@ def test_discovery_phase_data_stays_at_file_level():
 def test_ci_enforces_a_floor_on_discovered_tests():
     """A suite that discovers zero tests passes silently; the floor catches it.
 
-    The floor is the static It-block count across the suites. -ForEach can only
-    multiply tests, so the runtime total can never legitimately fall below it.
+    The floor is the total CI actually observed on a green run, which is the static
+    It-block count adjusted for the one -ForEach suite and its placeholder. Pinning
+    the observed number means a suite that quietly stops discovering tests cannot
+    slip under a floor derived from the same files that regressed.
     """
     text = _step_text(_job(_workflow(), "windows"))
     match = FLOOR.search(text)
@@ -424,15 +435,25 @@ def test_ci_enforces_a_floor_on_discovered_tests():
     floor = int(match.group(1))
 
     static_its = sum(len(IT_BLOCK.findall(path.read_text(encoding="utf-8"))) for path in _suite_paths())
-    assert floor == static_its, (
-        f"the workflow floor is {floor} but the suites declare {static_its} It blocks; "
-        "update the floor in .github/workflows/ci.yml"
+    assert static_its == STATIC_ITS, (
+        f"the suites now declare {static_its} It blocks, not {STATIC_ITS}; update "
+        "OBSERVED_DISCOVERY_TOTAL here and the floor in .github/workflows/ci.yml, "
+        "using the 'Pester totals' annotation from a green CI run"
+    )
+    assert floor == OBSERVED_DISCOVERY_TOTAL, (
+        f"the workflow floor is {floor} but the expected runtime total is "
+        f"{OBSERVED_DISCOVERY_TOTAL} ({STATIC_ITS} static It blocks "
+        f"- {PLACEHOLDER_ITS} placeholder + {FOR_EACH_CASES} -ForEach cases)"
     )
     assert "::error title=Pester discovered too few tests::" in text
 
 
 def test_ci_pins_an_explicit_pester_major():
-    """Provisional: see AUDIT.md F16. No Pester major runs these suites green yet."""
+    """AUDIT.md F16 is resolved: Pester 5.9.2 runs all 86 suites green.
+
+    The bounds stay explicit because autoloading would pick the newest available
+    major, and Pester 6 changes Discovery scoping again.
+    """
     job = _job(_workflow(), "windows")
     text = _step_text(job)
     assert "Install-Module -Name Pester -MinimumVersion 5.0.0 -MaximumVersion 5.99.99" in text
@@ -492,3 +513,20 @@ def test_both_jobs_publish_test_reports():
         uploads = [s for s in steps if str(s.get("uses", "")).startswith("actions/upload-artifact")]
         assert uploads, f"{name} does not upload test reports"
         assert uploads[0].get("if") == "always()", "reports must upload on failure too"
+
+
+def test_ci_names_the_tests_it_skipped():
+    """AUDIT.md finding F19: a skip reports green, so it needs a name in the run.
+
+    Signing's AllSigned integration test skips deliberately on hosted runners --
+    `certutil -addstore Root` raises a security dialog nobody can answer -- and
+    the only trace of that lost coverage was a count in a totals line. A count
+    cannot tell a deliberate skip from a Discovery-phase variable that evaluated
+    to null and silently disabled a test, which is the failure mode the
+    zero-discovery floor exists to catch.
+    """
+    text = _step_text(_job(_workflow(), "windows"))
+    assert "::notice title=Pester skipped tests::" in text
+    assert "$_.Result -eq 'Skipped'" in text, "the notice must come from the test results"
+    assert "$_.ExpandedName" in text, "name the test, not just the suite"
+    assert "Select-Object -First 12" in text, "an annotation has a length limit"

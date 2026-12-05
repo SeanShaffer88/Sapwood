@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import shutil
 import subprocess
@@ -44,10 +45,27 @@ def _resolve_powershell(min_major: int = 7, min_minor: int = 4) -> Path | None:
     return None
 
 
+def _pester_summary(result: subprocess.CompletedProcess[str]) -> dict:
+    """Reads the PESTER_JSON line the bridge command emits."""
+    for line in (result.stdout + result.stderr).splitlines():
+        line = line.strip()
+        if line.startswith("PESTER_JSON:"):
+            return json.loads(line[len("PESTER_JSON:") :])
+    raise AssertionError(f"the bridge emitted no Pester summary: {result.stdout[-500:]}")
+
+
 def _run_pester(ps: Path, pester_path: Path) -> subprocess.CompletedProcess[str]:
+    # Emit the result as JSON on its own line. Asserting on Pester's console text
+    # instead made this bridge depend on verbosity and on the suite failing: the
+    # function name only reached stdout inside failure output, so the assertion
+    # started failing the moment every test passed.
     command = (
         f"Import-Module Pester -MinimumVersion 5.0.0 -MaximumVersion 5.99.99 -ErrorAction Stop; "
         f"$r = Invoke-Pester -Path '{pester_path.as_posix()}' -PassThru; "
+        "$summary = [pscustomobject]@{ total = $r.TotalCount; passed = $r.PassedCount; "
+        "failed = $r.FailedCount; skipped = $r.SkippedCount; "
+        "tests = @($r.Tests | ForEach-Object { $_.ExpandedName }) } | ConvertTo-Json -Compress -Depth 4; "
+        "Write-Output ('PESTER_JSON:' + $summary); "
         "if ($null -eq $r -or $r.FailedCount -gt 0) { exit 1 } else { exit 0 }"
     )
     return subprocess.run(
@@ -79,4 +97,42 @@ def test_snapshot_reader_pester():
         pytest.skip("PowerShell 7.4+ is not available")
     result = _run_pester(ps, PESTER_TESTS)
     assert result.returncode == 0, result.stdout + result.stderr
-    assert "Read-SapwoodSnapshotFile" in (result.stdout + result.stderr)
+
+    summary = _pester_summary(result)
+    assert summary["failed"] == 0, summary
+    assert summary["total"] > 0, "the suite discovered no tests"
+    readers = [name for name in summary["tests"] if name.startswith("Read-SapwoodSnapshotFile")]
+    assert readers, f"the reader suite did not run; discovered: {summary['tests']}"
+
+
+def test_pester_summary_parses_the_bridge_line_without_powershell():
+    """The Linux job has no pwsh, so the parser still needs coverage there."""
+    payload = {
+        "total": 9,
+        "passed": 9,
+        "failed": 0,
+        "skipped": 0,
+        "tests": ["Read-SapwoodSnapshotFile.rejects version 2"],
+    }
+    stdout = "\x1b[95mStarting discovery in 1 files.\x1b[0m\nPESTER_JSON:" + json.dumps(payload) + "\n"
+    result = subprocess.CompletedProcess(args=[], returncode=0, stdout=stdout, stderr="")
+    assert _pester_summary(result) == payload
+
+
+def test_pester_summary_fails_loudly_when_the_bridge_emits_nothing_parsable():
+    result = subprocess.CompletedProcess(args=[], returncode=0, stdout="Discovery found 9 tests.", stderr="")
+    with pytest.raises(AssertionError, match="no Pester summary"):
+        _pester_summary(result)
+
+
+def test_the_bridge_command_reports_a_structured_result():
+    """Asserting on Pester's console text broke the moment the suite went green.
+
+    The function name only reached stdout inside failure output, so the bridge
+    depended on verbosity and on tests failing. It now reads counts and expanded
+    test names from the returned object.
+    """
+    source = (ROOT / "tests" / "test_phase2_43_snapshot_reader.py").read_text(encoding="utf-8")
+    assert "PESTER_JSON:" in source
+    assert "$r.Tests | ForEach-Object { $_.ExpandedName }" in source
+    assert "$r.FailedCount" in source
