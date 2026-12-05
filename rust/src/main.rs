@@ -1,9 +1,9 @@
 mod json;
 mod scan;
 
-use scan::ScanResult;
+use scan::{is_link, ScanResult};
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::exit;
 
 const USAGE: &str = "sapwood-rs 0.1.0 - read-only disk-usage scanner (headless)
@@ -17,9 +17,44 @@ OPTIONS:
     --keyword-file <FILE>    One keyword per line; names are matched (case-insensitive)
     -h, --help               Show this help
 
-Output: one JSON summary on stdout. The scan is read-only and never follows links.";
+Output: one JSON summary on stdout. The scan is read-only and never follows
+links. A --root that is itself a link is rejected with FailedBeforeStart rather
+than resolved to its target.";
 
-fn summary_json(root: &str, state: &str, r: &ScanResult, elapsed_ms: u128, snapshot_path: Option<&str>) -> String {
+/// Decides whether a scan can start at `root`, before anything is traversed.
+///
+/// Returns `Err(reason)` with an operator-facing message when the scan must not
+/// start: the root is missing or inaccessible, is a link, or is a file. The
+/// link case matters because `Path::is_dir()` follows links, so gating on it
+/// would scan a link's target and contradict the documented guarantee.
+fn classify_root(root: &Path) -> Result<(), String> {
+    let md = match fs::symlink_metadata(root) {
+        Ok(md) => md,
+        Err(err) => return Err(format!("Scan root was not found or is not accessible: {}", err)),
+    };
+
+    if is_link(&md) {
+        return Err(String::from(
+            "Scan root is a link (symbolic link, junction, or mount point). Sapwood never \
+             follows links, so point --root at the real folder instead of the link.",
+        ));
+    }
+
+    if !md.is_dir() {
+        return Err(String::from("Scan root must be a directory, not a file."));
+    }
+
+    Ok(())
+}
+
+fn summary_json(
+    root: &str,
+    state: &str,
+    r: &ScanResult,
+    elapsed_ms: u128,
+    failure_reason: Option<&str>,
+    snapshot_path: Option<&str>,
+) -> String {
     let secs = elapsed_ms as f64 / 1000.0;
     let files_per_sec = if secs > 0.0 { r.file_count as f64 / secs } else { 0.0 };
     let mut ext: Vec<(&String, &(u64, u64))> = r.extensions.iter().collect();
@@ -43,8 +78,12 @@ fn summary_json(root: &str, state: &str, r: &ScanResult, elapsed_ms: u128, snaps
         Some(p) => json::quote(p),
         None => "null".to_string(),
     };
+    let reason = match failure_reason {
+        Some(text) => json::quote(text),
+        None => "null".to_string(),
+    };
     format!(
-        "{{\"root\":{},\"state\":{},\"logicalBytes\":{},\"fileCount\":{},\"folderCount\":{},\"issueCount\":{},\"bytesOlderThanOneYear\":{},\"elapsedMs\":{},\"filesPerSecond\":{:.1},\"extensions\":[{}],\"keywordFolderHits\":{{{}}},\"keywordFileHits\":{{{}}},\"snapshotPath\":{}}}",
+        "{{\"root\":{},\"state\":{},\"logicalBytes\":{},\"fileCount\":{},\"folderCount\":{},\"issueCount\":{},\"bytesOlderThanOneYear\":{},\"elapsedMs\":{},\"filesPerSecond\":{:.1},\"extensions\":[{}],\"keywordFolderHits\":{{{}}},\"keywordFileHits\":{{{}}},\"snapshotPath\":{},\"failureReason\":{}}}",
         json::quote(root),
         json::quote(state),
         r.logical_bytes,
@@ -57,7 +96,8 @@ fn summary_json(root: &str, state: &str, r: &ScanResult, elapsed_ms: u128, snaps
         ext_json.join(","),
         kw_folder.join(","),
         kw_file.join(","),
-        snap
+        snap,
+        reason
     )
 }
 
@@ -101,10 +141,18 @@ fn main() {
             exit(2);
         }
     };
-    if !root.is_dir() {
+    if let Err(reason) = classify_root(&root) {
+        eprintln!("{}", reason);
         println!(
             "{}",
-            summary_json(&root.to_string_lossy(), "FailedBeforeStart", &ScanResult::default(), 0, None)
+            summary_json(
+                &root.to_string_lossy(),
+                "FailedBeforeStart",
+                &ScanResult::default(),
+                0,
+                Some(&reason),
+                None
+            )
         );
         exit(1);
     }
@@ -125,7 +173,7 @@ fn main() {
     let (result, elapsed) = scan::scan(&root, &keywords);
     let state = if result.issue_count > 0 { "CompletedWithIssues" } else { "Completed" };
     let snap_str = snapshot.as_ref().map(|p| p.to_string_lossy().into_owned());
-    let output = summary_json(&root.to_string_lossy(), state, &result, elapsed.as_millis(), snap_str.as_deref());
+    let output = summary_json(&root.to_string_lossy(), state, &result, elapsed.as_millis(), None, snap_str.as_deref());
     if let Some(p) = &snapshot {
         if let Err(e) = fs::write(p, &output) {
             eprintln!("Cannot write snapshot {}: {}", p.display(), e);
@@ -133,4 +181,92 @@ fn main() {
         }
     }
     println!("{}", output);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn scratch(tag: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!(
+            "sapwood-rs-main-test-{}-{}",
+            std::process::id(),
+            tag
+        ));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn directory_root_is_accepted_file_and_missing_roots_are_rejected() {
+        let dir = scratch("kinds");
+        fs::write(dir.join("f.txt"), vec![0u8; 4]).unwrap();
+        assert!(classify_root(&dir).is_ok());
+        let file_reason = classify_root(&dir.join("f.txt")).unwrap_err();
+        assert!(
+            file_reason.contains("must be a directory"),
+            "unexpected reason: {}",
+            file_reason
+        );
+        let missing_reason = classify_root(&dir.join("absent")).unwrap_err();
+        assert!(
+            missing_reason.contains("not found or is not accessible"),
+            "unexpected reason: {}",
+            missing_reason
+        );
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn link_root_is_rejected_instead_of_followed() {
+        let dir = scratch("linkroot");
+        fs::create_dir_all(dir.join("real")).unwrap();
+        fs::write(dir.join("real/a.txt"), vec![0u8; 4]).unwrap();
+        std::os::unix::fs::symlink(dir.join("real"), dir.join("link")).unwrap();
+
+        assert!(classify_root(&dir.join("real")).is_ok());
+        let reason = classify_root(&dir.join("link")).unwrap_err();
+        assert!(
+            reason.contains("is a link"),
+            "expected a link rejection, got: {}",
+            reason
+        );
+        // The link is rejected before traversal, and scan() refuses it too, so
+        // the target's contents are never counted.
+        let (r, _) = scan::scan(&dir.join("link"), &[]);
+        assert_eq!(r.file_count, 0, "link root must not yield files");
+        assert_eq!(r.folder_count, 0, "link root must not yield folders");
+        assert_eq!(r.logical_bytes, 0, "link root must not yield bytes");
+        assert_eq!(r.issue_count, 1, "link root must be reported as an issue");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn failed_before_start_summary_carries_the_reason() {
+        let dir = scratch("reason");
+        let reason = classify_root(&dir.join("absent")).unwrap_err();
+        let out = summary_json(
+            &dir.to_string_lossy(),
+            "FailedBeforeStart",
+            &ScanResult::default(),
+            0,
+            Some(&reason),
+            None,
+        );
+        assert!(out.contains("\"state\":\"FailedBeforeStart\""), "{}", out);
+        assert!(out.contains("\"failureReason\":"), "{}", out);
+        assert!(out.contains(&json::quote(&reason)), "{}", out);
+        let ok = summary_json(
+            &dir.to_string_lossy(),
+            "Completed",
+            &ScanResult::default(),
+            0,
+            None,
+            None,
+        );
+        assert!(ok.contains("\"failureReason\":null"), "{}", ok);
+        let _ = fs::remove_dir_all(&dir);
+    }
 }

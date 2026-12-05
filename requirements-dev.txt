@@ -1,0 +1,14 @@
+# Development and CI dependencies for the Python test layer.
+#
+# Install with:  python -m pip install -r requirements-dev.txt
+#
+# The product itself has no Python dependency: Sapwood.ps1 is PowerShell 7.4+
+# and rust/ is a dependency-free Rust crate. These packages only drive the
+# pytest layer (tests/test_*.py) and the repository integrity gate
+# (tools/check_repo.py).
+
+# Runs the pytest drivers, including the ones that shell out to pwsh and Pester.
+pytest>=7.0
+
+# Parses .github/workflows/ci.yml in tests/test_task50_ci_workflow.py.
+PyYAML>=6.0

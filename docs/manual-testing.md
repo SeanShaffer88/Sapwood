@@ -12,7 +12,7 @@ Sapwood is read-only. Scans enumerate metadata and never delete, move, or rename
 | PowerShell **7.4 or later** (`pwsh`) | Preflight exits if the host is older. Windows PowerShell 5.1 will not run the GUI. |
 | FullLanguage | Constrained Language mode blocks WPF and the scan worker. |
 | Pester 5 (automated section only) | `Install-Module Pester -MinimumVersion 5 -Scope CurrentUser` |
-| Python 3 with pytest (optional) | `python -m pytest` from the repo root runs the same Pester files through small Python drivers. |
+| Python 3 with pytest (optional) | `python -m pip install -r requirements-dev.txt`, then `python -m pytest` from the repo root runs the same Pester files through small Python drivers. PyYAML is only needed by `tests/test_task50_ci_workflow.py`. |
 
 From the repository root, the operator launch line is:
 
@@ -274,6 +274,14 @@ Full pytest collection (what CI runs; it shells out to `pwsh` and Pester, and sk
 python -m pytest
 ```
 
+Repository integrity gate (no PowerShell, no Windows, about a second). Run this before committing: script hygiene, the read-only/offline pattern contract, encoding policy, fixture byte totals, documentation links and `docs/function-reference.md` completeness.
+
+```bash
+python tools/check_repo.py --verbose
+```
+
+CI runs all three layers on every push and pull request ([.github/workflows/ci.yml](../.github/workflows/ci.yml)): this gate plus the pytest structural layer on Linux, and Pester, a `Parser::ParseFile` syntax check over every `.ps1` file, the pytest bridges and PSScriptAnalyzer on Windows. The Rust edition is tested on Linux and Windows so the `#[cfg(windows)]` reparse-point branch is compiled.
+
 Heavier files, if you run Pester across `tests\`:
 
 | File | What it does |
@@ -282,6 +290,7 @@ Heavier files, if you run Pester across `tests\`:
 | `tests\CancelThroughput.Tests.ps1` | Headless cancel against a 5,000-file flat directory |
 | `tests\RepeatScan.Memory.Tests.ps1` | Five headless scans and five window open/close cycles |
 | `tests\Signing.Tests.ps1` | Windows-only AllSigned smoke with a temporary self-signed cert |
+| `tests\LargeTreeGuard.Tests.ps1` | Golden-manifest guard in `Generate-LargeTree.ps1`; builds a 40-file scratch tree |
 | `tests\Invoke-PerformanceBenchmark.ps1` | Metrics script; the 100k tree is manual |
 
 `pytest.ini` keeps pytest from walking `tests\fixtures`, including any access-denied directories the fixtures create.

@@ -1,6 +1,6 @@
 # Function reference
 
-Every `function` in `Sapwood.ps1` is listed below, in script order, grouped by the section it lives in. The linked document is where the behavior is specified. Test names in those documents are the Pester and pytest files that lock the contract.
+Every `function` in `Sapwood.ps1` is listed below exactly once, grouped by the area that specifies it. Group names follow the script's `# Section:` banners, with one merge: the functions in the script's *keyword search and discovery* section are Find/Keywords tab handlers, so they are documented inside **Event handlers**. Rows follow script order in every group except **Event handlers**, which is ordered by feature cluster so that each cluster sits under the technical notes that specify it. The linked document is where the behavior is specified. Test names in those documents are the Pester and pytest files that lock the contract.
 
 Product overview, how to run the tool, and the accounting rules: [../README.md](../README.md).
 

@@ -1,0 +1,221 @@
+name: CI
+
+# Sapwood has two editions and three test layers, so CI runs three jobs:
+#
+#   repo-integrity  Linux, no PowerShell needed. Structural gates that must stay
+#                   green on every commit: tools/check_repo.py (hygiene, the
+#                   read-only/offline pattern contract, encoding policy, fixture
+#                   byte totals, documentation links and coverage) plus the
+#                   pytest layer that does not shell out to pwsh.
+#   windows         The behavioural layer. Pester (85 suites, WPF/STA included),
+#                   the pytest bridges that drive pwsh, a PowerShell parser check
+#                   over every .ps1 file, and PSScriptAnalyzer.
+#   rust            cargo test for the headless scanner core on both Linux and
+#                   Windows, so the #[cfg(windows)] reparse-point path is
+#                   actually compiled.
+#
+# Pester and the WPF suites cannot run on Linux: they need PowerShell 7.4+ with
+# Windows Desktop Experience. See docs/manual-testing.md.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  repo-integrity:
+    name: Repository integrity (Linux)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install Python test dependencies
+        run: python -m pip install --upgrade pip -r requirements-dev.txt
+
+      - name: Repository integrity gate
+        run: python tools/check_repo.py --verbose
+
+      - name: pytest structural layer
+        run: |
+          mkdir -p testResults
+          python -m pytest -q --junitxml=testResults/pytest-linux.xml
+
+      - name: Upload reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: repo-integrity-reports
+          path: testResults/
+          if-no-files-found: ignore
+
+  windows:
+    name: PowerShell, Pester and WPF (Windows)
+    runs-on: windows-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Record host versions
+        shell: pwsh
+        run: |
+          Write-Output ("PowerShell {0}" -f $PSVersionTable.PSVersion)
+          Write-Output ("Apartment  {0}" -f [System.Threading.Thread]::CurrentThread.ApartmentState)
+          Write-Output ("OS         {0}" -f [System.Environment]::OSVersion.Version)
+
+      - name: Install Pester and PSScriptAnalyzer
+        shell: pwsh
+        run: |
+          Set-PSRepository -Name PSGallery -InstallationPolicy Trusted
+          Install-Module -Name Pester -MinimumVersion 5.0.0 -Force -Scope CurrentUser -SkipPublisherCheck
+          Install-Module -Name PSScriptAnalyzer -Force -Scope CurrentUser
+          New-Item -ItemType Directory -Force -Path testResults | Out-Null
+
+      # Catches a syntax error in any .ps1 file (production script, Pester
+      # suites, fixture generators) before the suites are run, so a broken test
+      # file reports as a syntax failure instead of a confusing discovery error.
+      - name: Parse every PowerShell file
+        shell: pwsh
+        run: |
+          $files = @(Get-ChildItem -Path . -Recurse -Filter *.ps1 -File |
+              Where-Object { $_.FullName -notmatch '\\(\.git|target)\\' })
+          $failures = @()
+          foreach ($file in $files) {
+              $tokens = $null
+              $parseErrors = $null
+              $null = [System.Management.Automation.Language.Parser]::ParseFile(
+                  $file.FullName, [ref] $tokens, [ref] $parseErrors)
+              foreach ($parseError in $parseErrors) {
+                  $failures += ('{0}:{1}: {2}' -f $file.Name, $parseError.Extent.StartLineNumber, $parseError.Message)
+              }
+          }
+          Write-Output ("Parsed {0} PowerShell file(s), {1} syntax error(s)." -f $files.Count, $failures.Count)
+          if ($failures.Count -gt 0) {
+              $failures | ForEach-Object { Write-Output $_ }
+              throw "PowerShell syntax errors found."
+          }
+
+      # Full suite, no tag filters, so CI reports the same result a maintainer
+      # gets locally. Three suites are environment-sensitive by nature and are
+      # the first place to look if a run is red on an otherwise correct commit:
+      #   Signing.Tests.ps1          creates and removes a self-signed test cert
+      #                              (needs an admin runner; skips when the Pk
+      #                              module is absent)
+      #   RepeatScan.Memory.Tests.ps1 asserts WorkingSet64 growth budgets
+      #   CancelThroughput.Tests.ps1  asserts a 5s wall-clock cancel budget
+      # tests/M1.Scanner.Tests.ps1 carries -Tag 'Slow' for local fast runs;
+      # exclude it with $config.Filter.ExcludeTag = 'Slow' if that is ever needed.
+      - name: Run Pester suites
+        shell: pwsh
+        run: |
+          Import-Module Pester -MinimumVersion 5.0.0
+          $config = New-PesterConfiguration
+          $config.Run.Path = 'tests'
+          $config.Run.PassThru = $true
+          $config.Output.Verbosity = 'Detailed'
+          $config.TestResult.Enabled = $true
+          $config.TestResult.OutputPath = 'testResults/pester.xml'
+          $config.TestResult.OutputFormat = 'JUnitXml'
+          $result = Invoke-Pester -Configuration $config
+          Write-Output ("Pester: {0} passed, {1} failed, {2} skipped." -f `
+              $result.PassedCount, $result.FailedCount, $result.SkippedCount)
+          if ($result.FailedCount -gt 0) {
+              throw ("{0} Pester test(s) failed." -f $result.FailedCount)
+          }
+
+      - name: Install Python test dependencies
+        shell: pwsh
+        run: python -m pip install --upgrade pip -r requirements-dev.txt
+
+      - name: Run pytest bridges against pwsh
+        shell: pwsh
+        run: python -m pytest -q --junitxml=testResults/pytest-windows.xml
+
+      # Blocking gate: Error-severity findings only, so it stays green while the
+      # Warning/Information baseline is still being worked down.
+      - name: PSScriptAnalyzer (Error severity)
+        shell: pwsh
+        run: |
+          Import-Module PSScriptAnalyzer
+          Invoke-ScriptAnalyzer -Path .\Sapwood.ps1 `
+              -Settings .\.config\PSScriptAnalyzerSettings.psd1 `
+              -Severity Error -EnableExit
+
+      # Non-blocking: the full report is published as an artifact so the
+      # Warning/Information baseline is visible. Promote to a blocking gate once
+      # it is clean (tracked in AUDIT.md, finding F7).
+      - name: PSScriptAnalyzer (full report)
+        if: always()
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          Import-Module PSScriptAnalyzer
+          $findings = @(Invoke-ScriptAnalyzer -Path .\Sapwood.ps1 `
+              -Settings .\.config\PSScriptAnalyzerSettings.psd1)
+          $findings |
+              Select-Object Severity, RuleName, Line, Message |
+              Format-Table -AutoSize |
+              Out-String -Width 200 |
+              Set-Content -Path testResults/psscriptanalyzer.txt -Encoding utf8
+          Write-Output ("{0} finding(s) across all severities." -f $findings.Count)
+          $findings | Group-Object RuleName | Sort-Object Count -Descending |
+              ForEach-Object { Write-Output ("  {0,5}  {1}" -f $_.Count, $_.Name) }
+
+      - name: Upload reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-test-reports
+          path: testResults/
+          if-no-files-found: ignore
+
+  rust:
+    name: Rust edition (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        # Windows is here so the #[cfg(windows)] reparse-point branch in
+        # scan::is_link is compiled and not merely assumed to be correct.
+        os: [ubuntu-latest, windows-latest]
+    defaults:
+      run:
+        working-directory: rust
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install clippy and rustfmt
+        run: rustup component add clippy rustfmt
+
+      - name: cargo test
+        run: cargo test --locked --verbose
+
+      - name: cargo build --release
+        run: cargo build --release --locked
+
+      # Non-blocking until the existing source is formatted; promote both to
+      # blocking gates once `cargo fmt` produces no diff (AUDIT.md, finding F7).
+      - name: cargo fmt --check (report)
+        continue-on-error: true
+        run: cargo fmt --all -- --check
+
+      - name: cargo clippy (report)
+        continue-on-error: true
+        run: cargo clippy --all-targets -- -D warnings

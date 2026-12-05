@@ -3,6 +3,7 @@
 **Date:** 2026-12-05
 **Branch audited:** `arena/ed0fca90-sapwood` (base `4973d0c`, merge of PR #2)
 **Scope:** full static audit — architecture, security, correctness/parity, tests, docs, repo hygiene.
+**Status:** findings F1–F8 have been implemented on this branch, and three further defects surfaced while implementing them (F11–F13, all fixed). See **§9 Remediation log**. Sections 1–8 below are preserved as the original audit record; corrections are marked inline.
 
 ---
 
@@ -187,7 +188,8 @@ The folder-count convention also matches across editions: PowerShell subtracts t
 ## 6. Documentation
 
 - 81 files in `docs/technical/`, plus PRDs (v1 and Phase 2), usage guide, manual-testing guide, signing guide, allocation-feasibility study, validation-report template.
-- `docs/function-reference.md` covers **all 447** functions in script order: 0 missing, 0 extra, 0 duplicates.
+- `docs/function-reference.md` covers **all 447** functions: 0 missing, 0 extra, 0 duplicates.
+  **Correction (found during remediation, see F13):** the coverage is exact as a *set*, but the doc's claim that rows follow "script order" is not accurate — the Event handlers group merges two script sections and orders its 238 rows by feature cluster. The claim has been corrected in the three places it appeared; the structure itself was left alone because it is what ties each row to the technical notes that specify it.
 - **0 broken internal Markdown links** across every `.md` in the repo.
 - `docs/index.md` follows its own map-only rule.
 - Limitations are stated up front rather than discovered by users — hard links, reparse points, allocated size, snapshot semantics, and an explicit "do not file these as missing features" list in `docs/manual-testing.md:313`.
@@ -198,14 +200,18 @@ This is better documentation discipline than most production repositories. The o
 
 ## 7. Recommended actions, in order
 
-1. **Add CI** (F1) — Windows job for Pester + pytest + PSScriptAnalyzer, Linux job for `cargo test`/`clippy`/`fmt`, plus a doc-integrity job. This single change converts the project's biggest weakness (unverifiable claims) into its second-biggest strength.
-2. **Fix `rust/src/main.rs` root-symlink handling** (F3) so the binary honours its own README.
-3. **Stop dropping `ReadDir` iteration errors in `rust/src/scan.rs`** (F4) — a two-line change that closes a silent-undercount hole.
-4. **Move keyword matching after link dispatch in Rust** (F5).
-5. **Document the Rust↔PS accounting differences** (F6) in `rust/README.md`.
-6. **Make `Generate-LargeTree.ps1` stop overwriting the tracked golden manifest** (F8).
-7. **Reconcile `docs/technical/issues-view.md` with the actual pytest bridge name** (F10).
-8. Longer term: evaluate the section-sources → concatenated-artifact build described in F7.
+| # | Action | Status |
+| --- | --- | --- |
+| 1 | **Add CI** (F1) — Windows job for Pester + pytest + PSScriptAnalyzer, Linux job for `cargo test`/`clippy`/`fmt`, plus a doc-integrity job | **Done** — §9 |
+| 2 | **Fix `rust/src/main.rs` root-symlink handling** (F3) so the binary honours its own README | **Done** — §9 |
+| 3 | **Stop dropping `ReadDir` iteration errors in `rust/src/scan.rs`** (F4) | **Done** — §9 |
+| 4 | **Move keyword matching after link dispatch in Rust** (F5) | **Done** — §9 |
+| 5 | **Document the Rust↔PS accounting differences** (F6) in `rust/README.md` | **Done** — §9 |
+| 6 | **Make `Generate-LargeTree.ps1` stop overwriting the tracked golden manifest** (F8) | **Done** — §9 |
+| 7 | **Reconcile `docs/technical/issues-view.md` with the actual pytest bridge name** (F10) | Open — outside the F1–F8 request |
+| 8 | Evaluate the section-sources → concatenated-artifact build described in F7 | **Evaluated, deferred** — `docs/technical/single-file-maintainability.md` |
+
+Implementation order was deliberately **not** this list's order: code fixes first (F4, F5, F3), then the docs that describe them (F6), then the fixture guard (F8), then tooling (F7), then CI last (F1) — because the workflow has to reference files that already exist, and its steps encode decisions made by the earlier fixes.
 
 ---
 
@@ -231,3 +237,130 @@ git ls-remote --tags origin             # ps-v1.0.0, rust-v0.1.0
 ```
 
 Note: `git ls-remote --tags origin` confirms `ps-v1.0.0` and `rust-v0.1.0` exist upstream, matching the README. A fresh local clone without `--tags` will not show them — that is a fetch artefact, not a repository defect.
+
+---
+
+## 9. Remediation log (F1–F8)
+
+Implemented on this branch in the order given in §7. Verified in this sandbox where a toolchain existed; where it did not, the verification is deferred to the CI that F1 adds, and that is called out per item.
+
+### F4 — Rust drops `ReadDir` iteration errors
+
+`rust/src/scan.rs`: `for entry in entries.flatten()` became an explicit `match` on each `io::Result<DirEntry>`, incrementing `issue_count` on `Err`. All three error classes are now accounted for (`read_dir`, per-entry read, `metadata`), and the comment at the loop records why. Added the invariant to `tools/check_repo.py`'s sibling suite `tests/test_task52_rust_entry_errors.py`.
+
+*Not verified by execution* — no `cargo` in the sandbox. `tests/test_task51_rust_link_root.py::test_cargo_test_passes` runs `cargo test --locked` and skips locally; the CI `rust` job runs it on Linux and Windows.
+
+### F5 — Rust records keyword hits before the link decision
+
+`rust/src/scan.rs`: matching moved into a named helper `count_keyword_hits(name, keywords, hits)`, called from inside the folder branch and the file branch — after the link check and after `file_type()` dispatch. A skipped link can no longer produce a hit, and a symlinked folder can no longer be filed as a file hit (the old code chose the bucket with `md.is_dir()` on link metadata). Two new `#[cfg(test)]` cases: `skipped_links_never_produce_keyword_hits`, `keyword_hits_still_land_in_the_right_bucket`.
+
+### F3 — Rust scans a link root instead of rejecting it
+
+Two layers, because `scan()` is a public API that a future GUI will call directly:
+
+- `rust/src/main.rs`: new `classify_root(&Path) -> Result<(), String>` inspects the root with `fs::symlink_metadata` and rejects a missing root, a link, or a file with an operator-facing reason. The `if !root.is_dir()` gate is gone. The reason is emitted on stderr and in the summary JSON as a new `failureReason` field (`null` on success), with `state: FailedBeforeStart` and exit `1` as before.
+- `rust/src/scan.rs`: new `pub fn is_link(&fs::Metadata)`, and `scan()` refuses a link root before traversal (`issue_count += 1`, no totals). On Windows `is_link` also treats **directory** reparse points — junctions, mount points — as links, which `FileType::is_symlink()` alone misses. **File** reparse points are deliberately excluded: those are Data Deduplication and Cloud Files placeholders whose `len()` is the real logical size, and the PowerShell edition counts them as `NonLinkReparse`. A blanket reparse check would have made the Rust edition *skip* deduplicated files — worse than the bug being fixed.
+- Tests: `link_root_is_rejected_instead_of_followed` (main), `link_root_is_not_traversed` (scan).
+
+While implementing this I also corrected a claim in my own §1 exploration notes: `DirEntry::metadata` does **not** traverse symlinks (unlike `fs::metadata`), so the pre-existing `ft.is_symlink()` entry check was already correct. Only the *root* gate was wrong.
+
+### F6 — Rust/PS divergences undocumented
+
+`rust/README.md`: added a **Differences from the PowerShell edition** table (age buckets, reparse policy, extension-key normalisation, issue reporting, guardrails, snapshot format, UNC/long paths, allocated size), a **Link handling** section, the `failureReason` row, an explicit "not output-compatible — do not diff a Rust summary against a `.fsnap`" warning, and a paragraph on what the two editions *do* share. The Test section now says which tests are `#[cfg(unix)]` and why.
+
+### F8 — generator overwrites the tracked golden manifest
+
+`tests/fixtures/Generate-LargeTree.ps1`: added `-Force` and a guard that throws when the resolved `-OutputDirectory` is the canonical `large-tree/` directory *and* the parameters differ from the committed defaults (`100000` / `500`, read from the same constants the manifest records). The guard runs **before** the destructive `Remove-Item`/`New-Item`/`Set-Content` work, so a refused call changes nothing on disk. Paths are compared with `GetFullPath` + `OrdinalIgnoreCase`, and `-OutputDirectory` gained `[ValidateNotNullOrEmpty()]`.
+
+New suite `tests/LargeTreeGuard.Tests.ps1` (7 cases: both parameter deviations, an explicit canonical path with a trailing separator, manifest bytes unchanged via `Get-FileHash`, nothing created, scratch directories still work, `-Force` and the committed defaults present). `tests/test_task56_large_tree_guard.py` mirrors the static invariants and bridges to Pester. `.gitignore` gained `tests/fixtures/large-tree-*scratch*/` (the suites' scratch output, which previously lingered after an interrupted run) and `testResults/` (CI reports).
+
+Existing callers are unaffected: `FixtureManifest.Tests.ps1` and `M1.Scanner.Tests.ps1` already pass a scratch `-OutputDirectory`.
+
+*Not verified by execution* — no `pwsh`. The CI Windows job parses every `.ps1` with `Parser::ParseFile` before running Pester, so a syntax error in the new suite surfaces as such rather than as a confusing discovery failure.
+
+### F7 — single-file scale
+
+Mitigations, in place of the restructuring (which was evaluated and deferred):
+
+- `.config/PSScriptAnalyzerSettings.psd1` — excludes exactly four rules, each with the reason recorded (`PSAvoidUsingEmptyCatchBlock` for the 21 deliberate cleanup catches, `PSUseShouldProcessForStateChangingFunctions` for a read-only product, `PSUseApprovedVerbs` and `PSUseSingularNouns` for internal helpers). No `IncludeRules`, so every other default rule still runs.
+- `tools/check_repo.py` — 72 structural checks that need no PowerShell: hygiene metrics, the forbidden-pattern and destructive-cmdlet contract, the assembly allowlist, encoding policy, golden-CSV encoding, fixture byte totals, the generator guard's shape, Markdown link integrity, `docs/index.md` coverage, and function-reference completeness/grouping. Runs in about a second.
+- `docs/technical/single-file-maintainability.md` — why one file, the measured shape, the gate table that substitutes for a compiler, the honest cost, the concatenation-build evaluation with four concrete revisit triggers, and six editing rules. Mapped in `docs/index.md`.
+- `.gitattributes` — see F12.
+
+Deferred: the section-sources → concatenated-artifact build. Rationale and triggers are in the new doc; the benefit is concentrated in multi-contributor editing and the repository has one contributor.
+
+### F1 — CI
+
+`.github/workflows/ci.yml`, three jobs:
+
+| Job | Runner | Gates |
+| --- | --- | --- |
+| `repo-integrity` | ubuntu | `tools/check_repo.py --verbose`, pytest structural layer, JUnit artifact |
+| `windows` | windows | `Parser::ParseFile` over every `.ps1`, full `Invoke-Pester` (JUnit artifact, throws on any failure), pytest bridges against `pwsh`, PSScriptAnalyzer at Error severity (`-EnableExit`), full analyzer report as an artifact |
+| `rust` | ubuntu **and** windows | `cargo test --locked`, `cargo build --release --locked`, plus `fmt --check` and `clippy` |
+
+`permissions: contents: read`, a concurrency group that cancels superseded runs, `if: always()` on report uploads, and timeouts per job. The Rust job runs on Windows specifically so the `#[cfg(windows)]` reparse branch in `is_link` is *compiled* — a Linux-only job would never type-check it.
+
+Two deliberate non-blocking steps, both commented in the workflow and tracked here: `cargo fmt --check` and `cargo clippy -- -D warnings` are `continue-on-error` because the pre-existing source is not rustfmt-clean (e.g. the long `format!` line in `summary_json`) and I cannot run either tool in this sandbox to establish the baseline. Same reasoning for the analyzer's full report. **Promote all three to blocking once their first CI run shows the baseline**, otherwise they silently rot.
+
+`requirements-dev.txt` (pytest, PyYAML) makes the Python test layer's dependencies explicit; previously `tests/test_task50_ci_workflow.py` would have needed an undeclared import.
+
+*Not verified by execution* — no GitHub runner here. The workflow's YAML was parsed and structurally validated (jobs, steps, triggers, permissions, matrix, PowerShell line continuations) with PyYAML, and `tests/test_task50_ci_workflow.py` locks its shape. The first push is the real test.
+
+### Verification summary for §9
+
+```
+python tools/check_repo.py     # 72 checks passed, 0 failed
+python -m pytest -q            # 194 passed, 103 skipped  (was 141 passed, 100 skipped)
+```
+
+53 new tests across 9 new files (`tests/test_task50_*` … `tests/test_task58_*`) plus one new Pester suite. The 3 additional skips are the pwsh/cargo bridges, which run in CI.
+
+---
+
+## 10. New findings, discovered during remediation
+
+Three defects that the original audit missed. All three are fixed; all three are the kind of thing that only no-CI repositories accumulate.
+
+### F11 — High · The golden CSV fixture could never match its writer
+
+`tests/CsvExportIntegration.Tests.ps1` compares `[System.IO.File]::ReadAllBytes` of a live export against `tests/fixtures/csv-export-integration.golden.csv`, byte for byte, including `.Count`. But:
+
+- `Write-CsvFile` emits **UTF-8 with BOM** (`[System.Text.UTF8Encoding]::new($true)`) and **CRLF** — asserted by `tests/CsvFormat.Tests.ps1:57` (`$bytes[0..2] | Should Be @(0xEF, 0xBB, 0xBF)`) and documented in `docs/technical/csv-export-format.md`.
+- The committed golden fixture was **616 bytes, no BOM, 11 LF, zero CRLF**.
+
+So the export (630 bytes with BOM+CRLF) could never equal the fixture. This is a guaranteed suite failure that was invisible from Linux — its pytest bridge skips without `pwsh`, and there was no CI to run it on Windows. It is direct evidence for F1's severity: a v1.0.0-tagged release with a test that cannot pass.
+
+**Fixed:** the fixture is now the writer's contract — BOM + CRLF, content bytes otherwise untouched (616 → 630). `tests/test_task57_csv_golden_encoding.py` pins fixture and writer together (BOM present, no bare LF, `Write-CsvFile` still uses `UTF8Encoding($true)` and `` `r`n ``, `.gitattributes` exemption present) and runs on Linux.
+
+**Residual:** the *encoding* fix is deterministic and verified against the writer contract. Whether the fixture's *content* is also current can only be confirmed by a Windows Pester run — CI will answer that on its first execution.
+
+### F12 — Medium · Fixture byte totals were one `core.autocrlf` away from failing on Windows
+
+The committed fixtures are byte-size sensitive: `tests/FixtureManifest.Tests.ps1` asserts `logicalTotal` equals exact on-disk totals (`standard-tree` 397, `hidden-system` 118, `reparse-cases` 205 — all verified to match in this sandbox). `standard-tree/tree/a.txt` contains an LF line break. On a fresh Windows clone with git's default `core.autocrlf=true`, that file checks out one byte longer, the tree total becomes 398, and the manifest assertions fail on a correct product. Nothing in the repository declared a line-ending policy.
+
+**Fixed:** added `.gitattributes` — `* text=auto eol=lf`, `*.png`/`*.jpg`/`*.ico` binary, and `tests/fixtures/csv-export-integration.golden.csv -text` so the byte-compared fixture (F11) is never normalised. Verified: every tracked text file was already LF without a BOM, so the policy documents reality rather than changing it (`git add --renormalize .` produced no unexpected modifications). `tools/check_repo.py` now fails if any tracked text file gains CRLF or a BOM, and if the golden CSV loses either.
+
+This also protects `Sapwood.ps1` itself: a CRLF flip on a 20,768-line file produces a whole-file diff that hides real changes and invalidates an Authenticode signature, which covers exact bytes.
+
+### F13 — Low · `docs/function-reference.md` overclaimed its ordering
+
+The doc, `docs/index.md` and `README.md` all stated the reference lists every function "in script order". Coverage is exact as a set (447/447, no duplicates), but 11 order breaks exist, all inside the Event handlers group: it merges two script sections (its own plus *keyword search and discovery*, 102 rows, whose functions are Find/Keywords tab handlers) and orders 238 rows into seven `####` feature clusters, each under the technical notes that specify it.
+
+The structure is right and the sentence was wrong. Flattening it into strict script order would have detached rows from their spec links, so **the claim was corrected, not the content** — in `docs/function-reference.md`, `docs/index.md` and `README.md`. `tools/check_repo.py` now locks the invariants that do hold: every function documented exactly once, every row under the group for its script section (with the merge encoded in `REFERENCE_GROUP_SECTIONS`), script order inside every group except Event handlers, and groups themselves in script order. `tests/test_task58_function_reference_claims.py` asserts the corrected wording and that the subsection structure survives.
+
+---
+
+## 11. What remains unverified in this sandbox
+
+Stated plainly, because it bounds how much confidence §9 deserves:
+
+| Not run here | Why | What covers it |
+| --- | --- | --- |
+| 85 Pester suites (now 86) | no `pwsh`; the product is Windows/WPF | CI `windows` job |
+| `cargo test`, `clippy`, `fmt` | no Rust toolchain; release assets are on a host outside this sandbox's allowlist | CI `rust` job (Linux + Windows) |
+| PSScriptAnalyzer | no `pwsh`, module not installable offline | CI `windows` job |
+| The workflow itself | no GitHub runner | first push; `tests/test_task50_ci_workflow.py` locks its shape |
+| New PowerShell syntax | no parser available | CI `Parser::ParseFile` step, which runs *before* Pester |
+
+The new Rust and PowerShell code was hand-reviewed and checked for balance and type consistency, and every Python-verifiable invariant was executed. The first CI run is the real gate; expect to promote the three report-only steps (fmt, clippy, analyzer report) to blocking once it shows their baselines.

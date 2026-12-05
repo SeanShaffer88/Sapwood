@@ -17,6 +17,10 @@ tests/fixtures/large-tree/tree/
 tests/fixtures/flat-dir-scratch/
 tests/fixtures/flat-dir-5000/
 tests/fixtures/flat-dir-throughput-*/
+# Scratch output directories used by the Pester suites (large-tree-ci-scratch,
+# large-tree-guard-scratch). They are removed on success but linger if a run is
+# interrupted. The committed large-tree/ manifest is never matched by this.
+tests/fixtures/large-tree-*scratch*/
 
 # Local fixture roots rebuilt by Setup-*.ps1.
 # The denied folder is unreadable, and junctions record an absolute path on this machine.
@@ -67,3 +71,6 @@ prd.example.md
 .coverage
 .coverage.*
 htmlcov/
+
+# Test reports written by CI (Pester and pytest JUnit XML)
+testResults/

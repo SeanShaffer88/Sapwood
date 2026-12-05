@@ -1,0 +1,125 @@
+"""Task 57: the golden CSV export fixture matches the writer's byte contract
+(AUDIT.md finding F11).
+
+`tests/CsvExportIntegration.Tests.ps1` compares `[System.IO.File]::ReadAllBytes`
+of the export against the committed golden fixture, byte for byte, including the
+byte count. `Write-CsvFile` emits UTF-8 **with BOM** and CRLF — asserted by
+`tests/CsvFormat.Tests.ps1` — but the golden fixture was committed without a BOM
+and with LF endings, so that comparison could never succeed. These checks keep
+the fixture and the writer's contract pinned together, and keep git from
+normalising the fixture again.
+"""
+
+from __future__ import annotations
+
+import os
+import re
+import shutil
+import subprocess
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+SCRIPT = ROOT / "Sapwood.ps1"
+GOLDEN = ROOT / "tests" / "fixtures" / "csv-export-integration.golden.csv"
+ATTRIBUTES = ROOT / ".gitattributes"
+FIXTURES = ROOT / "tests" / "fixtures"
+PESTER_TESTS = ROOT / "tests" / "CsvExportIntegration.Tests.ps1"
+
+UTF8_BOM = b"\xef\xbb\xbf"
+
+
+def _resolve_powershell() -> Path | None:
+    for candidate in (
+        shutil.which("pwsh"),
+        os.path.join(os.environ.get("ProgramFiles", r"C:\Program Files"), "PowerShell", "7", "pwsh.exe"),
+        shutil.which("powershell"),
+        shutil.which("powershell.exe"),
+    ):
+        if not candidate:
+            continue
+        path = Path(candidate)
+        if path.is_file():
+            return path
+    return None
+
+
+def _write_csv_file_body() -> str:
+    text = SCRIPT.read_text(encoding="utf-8", errors="replace")
+    match = re.search(r"(?ms)^function Write-CsvFile.*?^\}", text)
+    assert match, "Write-CsvFile is missing from Sapwood.ps1"
+    return match.group(0)
+
+
+def test_golden_fixture_carries_the_bom():
+    raw = GOLDEN.read_bytes()
+    assert raw.startswith(UTF8_BOM), (
+        f"golden CSV must start with EF BB BF; first bytes were {raw[:3]!r}"
+    )
+
+
+def test_golden_fixture_uses_crlf_only():
+    raw = GOLDEN.read_bytes()
+    line_feeds = raw.count(b"\n")
+    carriage_returns = raw.count(b"\r\n")
+    assert line_feeds == carriage_returns, (
+        f"{line_feeds - carriage_returns} bare LF line ending(s) in the golden CSV"
+    )
+    assert raw.endswith(b"\r\n"), "the final row must be CRLF-terminated"
+
+
+def test_writer_contract_still_matches_the_fixture():
+    body = _write_csv_file_body()
+    assert "[System.Text.UTF8Encoding]::new($true)" in body, "writer no longer emits a BOM"
+    assert "`r`n" in body, "writer no longer emits CRLF"
+
+
+def test_integration_suite_compares_raw_bytes():
+    text = PESTER_TESTS.read_text(encoding="utf-8")
+    assert "ReadAllBytes" in text
+    assert "$actual.Count | Should Be $expected.Count" in text
+
+
+def test_git_will_not_normalise_the_golden_fixture():
+    text = ATTRIBUTES.read_text(encoding="utf-8")
+    assert "tests/fixtures/csv-export-integration.golden.csv -text" in text
+
+
+def test_size_sensitive_fixture_trees_are_lf():
+    # expected-logical.json manifests assert exact byte totals, so a CRLF
+    # checkout of these files would fail the manifest tests on Windows.
+    offenders = []
+    for package in ("standard-tree", "hidden-system", "reparse-cases"):
+        tree = FIXTURES / package / "tree"
+        if not tree.is_dir():
+            continue
+        for path in sorted(tree.rglob("*")):
+            if path.is_file() and b"\r\n" in path.read_bytes():
+                offenders.append(path.relative_to(ROOT).as_posix())
+    assert not offenders, f"CRLF in byte-size fixtures: {offenders}"
+
+
+def test_pester_csv_export_integration_suite():
+    ps = _resolve_powershell()
+    if ps is None:
+        pytest.skip("PowerShell 7.4+ (pwsh) is required for the CSV export integration suite")
+
+    result = subprocess.run(
+        [
+            str(ps),
+            "-NoProfile",
+            "-STA",
+            "-Command",
+            (
+                f"$r = Invoke-Pester -Path '{PESTER_TESTS.as_posix()}' -PassThru; "
+                "if ($r.FailedCount -gt 0) { exit 1 } else { exit 0 }"
+            ),
+        ],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        timeout=600,
+        check=False,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
