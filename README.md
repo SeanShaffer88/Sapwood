@@ -8,7 +8,7 @@ Sapwood is a read-only disk-usage explorer for Windows. It ships as one PowerShe
 
 Logical size is the number Sapwood reports. Per-file allocated size is **Unavailable** in this edition: there is no approved managed API that can report it without compiling code or generating interop stubs. See [docs/allocation-feasibility.md](docs/allocation-feasibility.md).
 
-This repository hosts two editions: the PowerShell edition (`Sapwood.ps1`, Phase 2 complete) and the native Rust edition under [`rust/`](rust/) (initial headless release).
+This repository hosts two editions: the PowerShell edition (`Sapwood.ps1`, Phase 2 complete, tagged `ps-v*`) and the native Rust edition under [`rust/`](rust/) (headless scanner core, tagged `rust-v*`).
 
 ## What it can do
 
@@ -256,6 +256,11 @@ python -m pytest
 ```
 
 `pytest.ini` does not recurse into `tests/fixtures`. Hands-on checks, fixture totals, and which suites are slow are in [docs/manual-testing.md](docs/manual-testing.md) and [tests/README.md](tests/README.md).
+
+## Roadmap
+
+- **PowerShell edition** — Phase 1 and Phase 2 are complete and tagged `ps-v1.0.0`. Next: validation reports on real server hardware ([docs/validation-report-template.md](docs/validation-report-template.md)) and fixes from user reports.
+- **Rust edition** — `rust-v0.1.0` ships the headless scanner core. Next: a Windows GUI front end over the same scanner core, snapshot comparison, and CI running `cargo test` alongside the Pester/pytest suites.
 
 ## License
 
