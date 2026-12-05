@@ -606,3 +606,34 @@ The committed manifest in the repository was never affected — CI runs on an ep
 ### Remaining failures to triage
 
 `PathReconstruction.Tests.ps1:87` expects `{ Get-FolderPath -Model $model -Index 3 }` to `Should -Throw 'out of range'` and no matching exception arrived. Unlike the four defects above, this one is not explained by migration mechanics: it is either a genuine behavioural difference or a test that was never run. It is the next thing to look at, along with whatever the 12-slot annotation cap hid — 25 tests failed and the diagnosis step reported 12 suites, so 3 unhealthy suites were not named.
+
+---
+
+## 17. Second full run: 391 tests, 380 passing, and a defect class that hides
+
+Run `47571625966`: **391 discovered, 380 passed, 8 failed, 81 of 86 suites healthy** — up from 381/353/25/71. The 388 floor passed. The four defects from section 16 were confirmed fixed by the suites that had failed on them now passing.
+
+Five suites were still unhealthy, and they split into three groups.
+
+### 17.1 Discovery-phase expressions on block declarations
+
+Two suites called into `BeforeAll` from a place Pester evaluates during Discovery, which is before `BeforeAll` has run:
+
+- `Signing.Tests.ps1:249` gated an `It` on `-Skip:(-not (Test-SapwoodSigningIntegrationHostReady))`. The helper was defined in `BeforeAll`, so Pester failed the whole container with `New-Block: The term … is not recognized`. The suite reported 8 discovered and 8 passed — all from its *other* `Describe` — so the totals looked plausible while an entire integration container had vanished. The helper is needed in both phases (`BeforeAll` and `AfterAll` call it at Run, `-Skip:` reads it at Discovery), so the predicate is now computed at file level for Discovery and re-implemented inside `BeforeAll` for Run, with a comment on each copy.
+- `Preflight.Tests.ps1:29` gated an `It` on `-Skip:(-not $script:PreflightMeetsHostVersion)`, and that variable was assigned inside `BeforeAll`. At Discovery it was `$null`, `-not $null` is `$true`, so the test was **skipped** — and a skipped test still counts as discovered and is not a failure. This suite reported *healthy* in CI. Neither the failure annotations, nor the pass/fail totals, nor the discovery floor could see it; the value moved to file level because it is read only there.
+
+That second case is the reason `test_discovery_phase_calls_are_satisfiable` exists, and it found `Preflight` on its first run. It checks every `Describe`/`Context`/`It` declaration line that carries `-Skip`, `-Tag`, `-TestCases`, `-Name` or `-ForEach`, and fails if such a line calls a function defined only in `BeforeAll` or reads a `$script:` variable not assigned at file level. A silently skipped guard is worse than a failing one, because the coverage disappears without any signal.
+
+### 17.2 Two encoding checks judged files that are not in the repository
+
+`test_task57`'s `test_size_sensitive_fixture_trees_are_lf` walked the fixture trees with `rglob` and failed on `tests/fixtures/reparse-cases/tree/link-junction/marker.txt`. That file is **not tracked by git** and does not exist in a Linux checkout: git cannot store a junction, so `Setup-ReparseCasesFixture.ps1` builds that part of the tree during the test run, and on Windows the generated marker legitimately carries CRLF. The test now judges only files in `git ls-files`, which is what "committed byte-size fixtures" always meant.
+
+`tools/check_repo.py`'s gate failed on Windows too, at `Text encoding and line endings == FAIL every tracked text file uses LF`. It uses `git ls-files`, so this is a genuinely tracked file — but `test_task55` asserted on the full ~30-line report, and the CI annotation truncated before the `FAIL` line, so the runner could not say which. The test now leads its assertion message with only the `FAIL` lines and their indented detail. **Which tracked file has CRLF on Windows is still unknown**; the next run names it. The likely candidate is the byte-compared golden CSV that F11 deliberately wrote as UTF-8 BOM + CRLF, if its `.gitattributes` exemption or the `ENCODING_EXEMPTIONS` set does not match on Windows path forms.
+
+### 17.3 Four failures that are not migration artifacts
+
+- `PathReconstruction.Tests.ps1:87` — `{ Get-FolderPath -Model $model -Index 3 } | Should -Throw 'out of range'`; no matching exception arrived.
+- `SnapshotFile.Tests.ps1:220` — `{ Read-SapwoodSnapshotFile -Path $path } | Should -Throw "Unsupported SapwoodSnapshot version '2'"`; same shape.
+- `SliceRangeHelpers.Tests.ps1:69` and `SliceRequeueAcceptance.Tests.ps1:140` — both fail inside `Assert-SapwoodReaderRangesMatchContiguousSlices`, which is an *assertion helper* in `tests/fixtures/Common-SliceInvariantHelpers.ps1`, not a missing command. Its dot-source is in `BeforeAll` and the other tests in those suites pass, so the helper is defined; the ErrorRecord header names the function because it threw.
+
+The diagnostic step truncated its reason at 240 characters and formatted the whole `ErrorRecord`, whose `Out-String` opens with the invocation line and script stack trace — which is why "an invariant assertion failed" was indistinguishable from "a command was not recognized". It now prefers `ErrorRecord.Exception.Message`, allows 400 characters, and names up to 20 suites instead of 12 (25 tests had failed across more suites than the cap showed). These four may be genuine behavioural findings about `Sapwood.ps1`, or tests that were written against behaviour that never existed; nothing has run them before, so neither can be assumed. They are the next thing to read, with messages that will finally be legible.

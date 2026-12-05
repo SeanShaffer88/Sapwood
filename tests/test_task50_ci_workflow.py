@@ -251,6 +251,57 @@ def test_no_file_level_code_after_the_first_describe():
             )
 
 
+DECLARATION_PARAMETER = re.compile(r"\s-(?:Skip|Tag|TestCases|Name|ForEach)\b")
+VERB_NOUN_CALL = re.compile(r"[(\s]((?:Get|Set|New|Remove|Test|Invoke|Assert|Add|Copy|Resolve|Format|Compare|Export|Read|Write)-[\w-]+)")
+
+
+def test_discovery_phase_calls_are_satisfiable():
+    """A `-Skip:` expression runs during Discovery, before any BeforeAll.
+
+    `Signing.Tests.ps1` gated an It on `-Skip:(-not (Test-SapwoodSigning
+    IntegrationHostReady))`, and that helper lived in BeforeAll, so Pester failed
+    the whole container with `New-Block: The term ... is not recognized` and the
+    suite reported 8 tests from its other Describe and none from this one.
+    Anything a declaration line calls must exist at file level; anything it reads
+    must be assigned at file level.
+    """
+    offenders = []
+    for path in _suite_paths():
+        lines = _strip_here_strings(path.read_text(encoding="utf-8").splitlines())
+
+        in_before_all_depth = 0
+        run_phase_functions: set[str] = set()
+        discovery_functions: set[str] = set()
+        file_level_script_vars: set[str] = set()
+        for line in lines:
+            if re.match(r"^BeforeAll\s*\{", line):
+                in_before_all_depth += 1
+            indented_function = re.match(r"^\s+function\s+([\w-]+)", line)
+            file_function = re.match(r"^function\s+([\w-]+)", line)
+            if indented_function and in_before_all_depth:
+                run_phase_functions.add(indented_function.group(1))
+            elif file_function:
+                discovery_functions.add(file_function.group(1))
+            if re.match(r"^\$script:(\w+)\s*=", line):
+                file_level_script_vars.add(re.match(r"^\$script:(\w+)", line).group(1))
+            if in_before_all_depth and line == "}":
+                in_before_all_depth -= 1
+
+        for number, line in enumerate(lines, 1):
+            if not re.match(r"^\s*(Describe|Context|It)\b", line):
+                continue
+            if not DECLARATION_PARAMETER.search(line):
+                continue
+            for call in VERB_NOUN_CALL.findall(line):
+                if call in run_phase_functions and call not in discovery_functions:
+                    offenders.append(f"{path.name}:{number} -Skip/-Tag calls {call}, defined only in BeforeAll")
+            for var in re.findall(r"\$script:(\w+)", line):
+                if var not in file_level_script_vars:
+                    offenders.append(f"{path.name}:{number} declaration reads $script:{var}, not assigned at file level")
+
+    assert not offenders, "\n".join(offenders)
+
+
 def test_no_unexpected_discovery_phase_statements():
     """A statement placed directly in a Describe runs before any BeforeAll.
 

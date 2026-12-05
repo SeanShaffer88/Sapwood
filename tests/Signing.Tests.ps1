@@ -1,3 +1,13 @@
+# Pester 5 evaluates a block's -Skip: during Discovery, before any BeforeAll has
+# run, so the It below cannot call a function defined in one. The predicate is
+# therefore computed here for Discovery and re-implemented by
+# Test-SapwoodSigningIntegrationHostReady inside BeforeAll for the Run-phase call
+# sites. Both copies check the same three conditions; the gate
+# test_discovery_phase_calls_are_satisfiable keeps them from drifting.
+$script:SapwoodSigningIntegrationHostReady = $IsWindows -and
+    ([version]$PSVersionTable.PSVersion -ge [version]'7.4') -and
+    [bool](Get-Command -Name New-SelfSignedCertificate -ErrorAction SilentlyContinue)
+
 BeforeAll {
     $repoRoot = Split-Path -Parent $PSScriptRoot
     $docPath = Join-Path $repoRoot 'docs/signing.md'
@@ -246,7 +256,7 @@ Describe 'AllSigned execution policy with test code-signing certificate' {
         Remove-SapwoodSigningTestCertificates
     }
 
-    It 'runs a signed Sapwood.ps1 copy under AllSigned without breaking the signature' -Skip:(-not (Test-SapwoodSigningIntegrationHostReady)) {
+    It 'runs a signed Sapwood.ps1 copy under AllSigned without breaking the signature' -Skip:(-not $script:SapwoodSigningIntegrationHostReady) {
         $repoRoot = Split-Path -Parent $PSScriptRoot
         $sourceScript = Join-Path $repoRoot 'Sapwood.ps1'
         $scanRoot = Join-Path $PSScriptRoot 'fixtures\standard-tree\tree'

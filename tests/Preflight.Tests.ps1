@@ -1,8 +1,11 @@
+# Pester 5 evaluates a block's -Skip: during Discovery, before any BeforeAll has
+# run. This value feeds one, so it is computed here rather than in BeforeAll --
+# where it silently evaluated to $null and skipped the test it was guarding.
+$script:PreflightMeetsHostVersion = [version]$PSVersionTable.PSVersion -ge [version]'7.4'
+
 BeforeAll {
     $repoRoot = Split-Path -Parent $PSScriptRoot
     . (Join-Path $repoRoot 'Sapwood.ps1')
-
-    $script:PreflightMeetsHostVersion = [version]$PSVersionTable.PSVersion -ge [version]'7.4'
 
     function Assert-SapwoodPreflightThrowsMatching {
         param(

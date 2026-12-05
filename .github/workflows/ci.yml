@@ -233,18 +233,20 @@ jobs:
 
               $reason = ''
               try {
+                  # Prefer Exception.Message. An ErrorRecord's Out-String opens
+                  # with the invocation line and script stack trace, which pushed
+                  # the actual reason past the truncation cap and left "an
+                  # assertion helper failed" indistinguishable from "a command was
+                  # not recognized".
                   if ($containers -gt 0) {
                       $c = @($r.FailedContainers)[0]
-                      foreach ($prop in 'ErrorRecord', 'ErrorMessage', 'DiscoveryError') {
-                          if ($c.PSObject.Properties[$prop] -and $c.$prop) { $reason = ($c.$prop | Out-String); break }
-                      }
-                      if (-not $reason) { $reason = ($c | Out-String) }
+                      $reason = ($c.ErrorRecord.Exception.Message | Out-String)
+                      if (-not $reason.Trim()) { $reason = ($c | Out-String) }
                   }
-                  if (-not $reason -and $r.FailedCount -gt 0) {
+                  if (-not $reason.Trim() -and $r.FailedCount -gt 0) {
                       $f = @($r.Failed)[0]
-                      foreach ($prop in 'ErrorRecord', 'ErrorMessage') {
-                          if ($f.PSObject.Properties[$prop] -and $f.$prop) { $reason = ($f.$prop | Out-String); break }
-                      }
+                      $reason = ($f.ErrorRecord.Exception.Message | Out-String)
+                      if (-not $reason.Trim()) { $reason = ($f.ErrorRecord | Out-String) }
                   }
                   if (-not $reason -and $blocks -gt 0) {
                       $b = @($r.FailedBlocks)[0]
@@ -256,8 +258,8 @@ jobs:
               if (-not $reason -and $r.TotalCount -eq 0) { $reason = 'no tests were discovered at all' }
 
               $reason = ((($reason -replace "\s+", " ").Trim()) -replace "::", ":") -replace "%", "%25"
-              if ($reason.Length -gt 240) { $reason = $reason.Substring(0, 240) }
-              if ($reported -lt 12) {
+              if ($reason.Length -gt 400) { $reason = $reason.Substring(0, 400) }
+              if ($reported -lt 20) {
                   Write-Output ("::error title=Suite {0}::{1} | {2}" -f $suite.Name, $detail, $reason)
                   $reported++
               }

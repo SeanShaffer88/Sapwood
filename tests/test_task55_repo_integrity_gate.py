@@ -39,6 +39,22 @@ assert 'Invoke-WebRequest' in caught, caught
 print('detected injected violation:', caught)
 """
 
+def _failure_lines(report: str) -> list[str]:
+    """The FAIL lines of a check_repo.py report, each with its indented detail."""
+    lines = report.splitlines()
+    out = []
+    for index, line in enumerate(lines):
+        if "FAIL" not in line:
+            continue
+        out.append(line.rstrip())
+        for detail in lines[index + 1:]:
+            if detail.startswith("          "):
+                out.append(detail.rstrip())
+            else:
+                break
+    return out or ["(no FAIL line found; tail follows) " + report[-500:]]
+
+
 def test_gate_runs_clean():
     assert GATE.is_file(), f"Missing gate at {GATE}"
     result = subprocess.run(
@@ -49,7 +65,14 @@ def test_gate_runs_clean():
         timeout=300,
         check=False,
     )
-    assert result.returncode == 0, result.stdout + result.stderr
+    # Lead with the FAIL lines. The full report is ~30 lines of section headers,
+    # and a CI annotation truncates, so dumping stdout hid the one line that
+    # mattered -- the gate failed on Windows and the runner could not say why.
+    assert result.returncode == 0, (
+        "the repository integrity gate failed on this platform:"
+        + "".join("\n" + line for line in _failure_lines(result.stdout))
+        + "\n\nstderr: " + result.stderr[-400:]
+    )
     assert "0 failed" in result.stdout
 
 

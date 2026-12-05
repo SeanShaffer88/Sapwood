@@ -87,18 +87,38 @@ def test_git_will_not_normalise_the_golden_fixture():
     assert "tests/fixtures/csv-export-integration.golden.csv -text" in text
 
 
+def _git_tracked() -> set[str]:
+    out = subprocess.run(
+        ["git", "ls-files", "-z"], cwd=ROOT, capture_output=True, check=True
+    ).stdout
+    return {name.decode("utf-8") for name in out.split(b"\0") if name}
+
+
 def test_size_sensitive_fixture_trees_are_lf():
     # expected-logical.json manifests assert exact byte totals, so a CRLF
     # checkout of these files would fail the manifest tests on Windows.
+    #
+    # Only files git tracks are judged. Part of these trees cannot be committed at
+    # all -- git cannot store a junction -- so the setup scripts build it during
+    # the test run, and on Windows those generated files legitimately carry CRLF.
+    # Walking the directory instead of the index made this test fail on the CI
+    # runner over tests/fixtures/reparse-cases/tree/link-junction/marker.txt,
+    # which does not exist in the repository.
+    tracked = _git_tracked()
     offenders = []
     for package in ("standard-tree", "hidden-system", "reparse-cases"):
         tree = FIXTURES / package / "tree"
         if not tree.is_dir():
             continue
         for path in sorted(tree.rglob("*")):
-            if path.is_file() and b"\r\n" in path.read_bytes():
-                offenders.append(path.relative_to(ROOT).as_posix())
-    assert not offenders, f"CRLF in byte-size fixtures: {offenders}"
+            if not path.is_file():
+                continue
+            relative = path.relative_to(ROOT).as_posix()
+            if relative not in tracked:
+                continue
+            if b"\r\n" in path.read_bytes():
+                offenders.append(relative)
+    assert not offenders, f"CRLF in committed byte-size fixtures: {offenders}"
 
 
 def test_pester_csv_export_integration_suite():
