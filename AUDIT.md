@@ -364,3 +364,27 @@ Stated plainly, because it bounds how much confidence §9 deserves:
 | New PowerShell syntax | no parser available | CI `Parser::ParseFile` step, which runs *before* Pester |
 
 The new Rust and PowerShell code was hand-reviewed and checked for balance and type consistency, and every Python-verifiable invariant was executed. The first CI run is the real gate; expect to promote the three report-only steps (fmt, clippy, analyzer report) to blocking once it shows their baselines.
+
+---
+
+## 12. First CI run (PR #3) — what it proved and what it exposed
+
+The workflow's first execution is the first time this repository's test claims were checked by a machine. Results:
+
+| Job | Result | What it established |
+| --- | --- | --- |
+| `Rust edition (ubuntu-latest)` | **pass** (8s) | F3/F4/F5 compile and the new tests pass |
+| `Rust edition (windows-latest)` | **pass** (36s) | The `#[cfg(windows)]` reparse branch in `is_link` compiles and the non-unix tests pass |
+| `PowerShell, Pester and WPF (Windows)` | **fail** at step 7 of 12 | Steps 1–6 passed, including `Parser::ParseFile` over every `.ps1` — so the new `tests/LargeTreeGuard.Tests.ps1` and the modified `Generate-LargeTree.ps1` are syntactically valid. The failures are in **pre-existing** Pester suites (`AgeBucketing`, `AgeDisplay`, `AgeSubtreeBytes`, `CompactModelAgeLists`, `CopySummary`, …) |
+| `Repository integrity (Linux)` | **fail** | `tools/check_repo.py` passed; the job's pytest step ran the pwsh bridges on Linux, where the product cannot work |
+
+Two findings about the CI design itself, both now fixed:
+
+1. **pytest cannot run on the Linux job.** Ubuntu runners have `pwsh` — and Pester — but no WPF assemblies and no Windows desktop. The 86 bridges detect `pwsh`, decide not to skip, and then fail on Windows-only behaviour. The bridge skip condition ("is `pwsh` present?") is too weak for a Linux runner that has `pwsh`. The Linux job now runs only `tools/check_repo.py`; the Windows job runs the full pytest suite. Recorded in `tests/test_task50_ci_workflow.py::test_linux_job_does_not_run_the_pwsh_bridges`.
+2. **A red run was undiagnosable from outside the Actions UI.** GitHub's log-derived annotations carry Pester's `[-] test name 350ms` lines — names, no messages — and stop at ten. New `tools/report_failures.py` reads the JUnit reports that Pester and pytest already write and emits one `::error title=suite :: test::message` annotation per failing *suite*, so the ten-slot budget carries ten distinct suites with their messages. Pester now runs at `Output.Verbosity = 'None'` and reports through `testResults/pester.xml`. Covered by `tests/test_task59_failure_annotations.py` (9 cases, all runnable without PowerShell).
+
+Also added: a **host capability probe** published as an annotation (PowerShell version, apartment state, language mode, OS, culture, time zone, and whether each of the four WPF assemblies loads). Age-bucket, "last activity in local time" and percent-formatting suites are exactly the ones that break under a runner's UTC time zone and invariant culture, so those facts are the first thing to compare. And a single arbiter step now fails the job when any of the three `continue-on-error` gates failed, so reporting cannot mask a red gate.
+
+**Open:** why the pre-existing Windows Pester suites fail is not yet known — the first run predates the annotation channel. Candidates, in rough order of likelihood: time zone (runner is UTC; the failing suites are the age and local-time-formatting ones), culture-sensitive number formatting, Pester version differences against the suites' legacy `Should Be` syntax, or a fixture that needs an interactive desktop. The next run's annotations will say which.
+
+**Not a regression from this branch:** the failing suites are all pre-existing, and `Sapwood.ps1` is unmodified here. This is precisely the F1 situation — the suites had never been run by a machine — made visible.

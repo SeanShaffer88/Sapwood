@@ -2,20 +2,25 @@ name: CI
 
 # Sapwood has two editions and three test layers, so CI runs three jobs:
 #
-#   repo-integrity  Linux, no PowerShell needed. Structural gates that must stay
-#                   green on every commit: tools/check_repo.py (hygiene, the
-#                   read-only/offline pattern contract, encoding policy, fixture
-#                   byte totals, documentation links and coverage) plus the
-#                   pytest layer that does not shell out to pwsh.
-#   windows         The behavioural layer. Pester (85 suites, WPF/STA included),
-#                   the pytest bridges that drive pwsh, a PowerShell parser check
-#                   over every .ps1 file, and PSScriptAnalyzer.
-#   rust            cargo test for the headless scanner core on both Linux and
-#                   Windows, so the #[cfg(windows)] reparse-point path is
-#                   actually compiled.
+#   repo-integrity  Linux, no PowerShell needed. tools/check_repo.py: script
+#                   hygiene, the read-only/offline pattern contract, encoding
+#                   policy, fixture byte totals, documentation links, index
+#                   coverage and function-reference completeness.
+#   windows         The behavioural layer, and the only place it can run: Pester
+#                   (86 suites, WPF/STA included), a Parser::ParseFile syntax
+#                   check over every .ps1, the pytest bridges, PSScriptAnalyzer.
+#   rust            cargo test for the headless scanner core on Linux *and*
+#                   Windows, so the #[cfg(windows)] reparse-point branch in
+#                   scan::is_link is actually compiled.
 #
-# Pester and the WPF suites cannot run on Linux: they need PowerShell 7.4+ with
-# Windows Desktop Experience. See docs/manual-testing.md.
+# pytest is deliberately not run on Linux: ubuntu runners have pwsh but not the
+# WPF assemblies or a Windows desktop, so the 86 bridges would fail instead of
+# skipping. The Windows job runs the full pytest suite, structural tests included.
+#
+# Test failures are republished as check-run annotations by
+# tools/report_failures.py, because Actions logs are only readable in the UI:
+# the annotation API carries the failure messages too. Pester therefore runs at
+# Verbosity None and reports through its JUnit XML instead of the console.
 
 on:
   push:
@@ -42,22 +47,18 @@ jobs:
         with:
           python-version: "3.11"
 
-      - name: Install Python test dependencies
-        run: python -m pip install --upgrade pip -r requirements-dev.txt
-
       - name: Repository integrity gate
-        run: python tools/check_repo.py --verbose
-
-      - name: pytest structural layer
+        shell: bash
         run: |
+          set -o pipefail
           mkdir -p testResults
-          python -m pytest -q --junitxml=testResults/pytest-linux.xml
+          python tools/check_repo.py --verbose 2>&1 | tee testResults/check-repo.txt
 
-      - name: Upload reports
+      - name: Upload report
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: repo-integrity-reports
+          name: repo-integrity-report
           path: testResults/
           if-no-files-found: ignore
 
@@ -72,12 +73,31 @@ jobs:
         with:
           python-version: "3.11"
 
-      - name: Record host versions
+      # Published as an annotation because it is the first thing to check when a
+      # suite fails on a runner but passes locally: the product needs STA,
+      # FullLanguage and the four WPF assemblies.
+      - name: Record host capabilities
         shell: pwsh
         run: |
-          Write-Output ("PowerShell {0}" -f $PSVersionTable.PSVersion)
-          Write-Output ("Apartment  {0}" -f [System.Threading.Thread]::CurrentThread.ApartmentState)
-          Write-Output ("OS         {0}" -f [System.Environment]::OSVersion.Version)
+          $facts = @()
+          $facts += ('PowerShell {0}' -f $PSVersionTable.PSVersion)
+          $facts += ('Apartment {0}' -f [System.Threading.Thread]::CurrentThread.ApartmentState)
+          $facts += ('LanguageMode {0}' -f $ExecutionContext.SessionState.LanguageMode)
+          $facts += ('OS {0}' -f [System.Environment]::OSVersion.Version)
+          $facts += ('Culture {0}' -f [System.Globalization.CultureInfo]::CurrentCulture.Name)
+          $facts += ('TimeZone {0}' -f [System.TimeZoneInfo]::Local.Id)
+          foreach ($name in 'PresentationFramework', 'PresentationCore', 'WindowsBase', 'System.Xaml') {
+              try {
+                  Add-Type -AssemblyName $name -ErrorAction Stop
+                  $facts += ('WPF {0} loaded' -f $name)
+              }
+              catch {
+                  $facts += ('WPF {0} FAILED {1}' -f $name, $_.Exception.Message)
+              }
+          }
+          $joined = ($facts -join ' | ') -replace "`r`n", ' ' -replace '::', ':'
+          Write-Output $joined
+          Write-Output "::notice title=Host capabilities::$joined"
 
       - name: Install Pester and PSScriptAnalyzer
         shell: pwsh
@@ -86,10 +106,13 @@ jobs:
           Install-Module -Name Pester -MinimumVersion 5.0.0 -Force -Scope CurrentUser -SkipPublisherCheck
           Install-Module -Name PSScriptAnalyzer -Force -Scope CurrentUser
           New-Item -ItemType Directory -Force -Path testResults | Out-Null
+          $pester = (Get-Module -ListAvailable -Name Pester | Sort-Object Version -Descending | Select-Object -First 1).Version
+          Write-Output ("Pester {0}" -f $pester)
+          Write-Output "::notice title=Pester version::$pester"
 
       # Catches a syntax error in any .ps1 file (production script, Pester
-      # suites, fixture generators) before the suites are run, so a broken test
-      # file reports as a syntax failure instead of a confusing discovery error.
+      # suites, fixture generators) before the suites run, so a broken test file
+      # reports as a syntax failure instead of a confusing discovery error.
       - name: Parse every PowerShell file
         shell: pwsh
         run: |
@@ -107,55 +130,71 @@ jobs:
           }
           Write-Output ("Parsed {0} PowerShell file(s), {1} syntax error(s)." -f $files.Count, $failures.Count)
           if ($failures.Count -gt 0) {
-              $failures | ForEach-Object { Write-Output $_ }
+              $failures | ForEach-Object { Write-Output "::error title=PowerShell syntax::$_" }
               throw "PowerShell syntax errors found."
           }
 
-      # Full suite, no tag filters, so CI reports the same result a maintainer
-      # gets locally. Three suites are environment-sensitive by nature and are
-      # the first place to look if a run is red on an otherwise correct commit:
-      #   Signing.Tests.ps1          creates and removes a self-signed test cert
-      #                              (needs an admin runner; skips when the Pk
-      #                              module is absent)
-      #   RepeatScan.Memory.Tests.ps1 asserts WorkingSet64 growth budgets
-      #   CancelThroughput.Tests.ps1  asserts a 5s wall-clock cancel budget
-      # tests/M1.Scanner.Tests.ps1 carries -Tag 'Slow' for local fast runs;
-      # exclude it with $config.Filter.ExcludeTag = 'Slow' if that is ever needed.
+      # Full suite, no tag filters. Verbosity None keeps the log small and leaves
+      # the failure detail to the JUnit report, which the next step annotates.
       - name: Run Pester suites
+        id: pester
+        continue-on-error: true
         shell: pwsh
         run: |
           Import-Module Pester -MinimumVersion 5.0.0
           $config = New-PesterConfiguration
           $config.Run.Path = 'tests'
           $config.Run.PassThru = $true
-          $config.Output.Verbosity = 'Detailed'
+          $config.Output.Verbosity = 'None'
           $config.TestResult.Enabled = $true
           $config.TestResult.OutputPath = 'testResults/pester.xml'
           $config.TestResult.OutputFormat = 'JUnitXml'
           $result = Invoke-Pester -Configuration $config
-          Write-Output ("Pester: {0} passed, {1} failed, {2} skipped." -f `
-              $result.PassedCount, $result.FailedCount, $result.SkippedCount)
-          if ($result.FailedCount -gt 0) {
-              throw ("{0} Pester test(s) failed." -f $result.FailedCount)
-          }
+          Write-Output ("Pester: {0} passed, {1} failed, {2} skipped; {3} failed block(s), {4} failed container(s)." -f `
+              $result.PassedCount, $result.FailedCount, $result.SkippedCount, `
+              @($result.FailedBlocks).Count, @($result.FailedContainers).Count)
+          "failed=$($result.FailedCount)" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          if ($result.FailedCount -gt 0 -or @($result.FailedContainers).Count -gt 0) { exit 1 }
+
+      - name: Annotate Pester failures
+        if: always()
+        shell: pwsh
+        run: python tools/report_failures.py --junit testResults/pester.xml --limit 6 --summary
 
       - name: Install Python test dependencies
+        if: always()
         shell: pwsh
         run: python -m pip install --upgrade pip -r requirements-dev.txt
 
       - name: Run pytest bridges against pwsh
+        id: pytest
+        if: always()
+        continue-on-error: true
         shell: pwsh
         run: python -m pytest -q --junitxml=testResults/pytest-windows.xml
+
+      - name: Annotate pytest failures
+        if: always()
+        shell: pwsh
+        run: python tools/report_failures.py --junit testResults/pytest-windows.xml --limit 6 --summary
 
       # Blocking gate: Error-severity findings only, so it stays green while the
       # Warning/Information baseline is still being worked down.
       - name: PSScriptAnalyzer (Error severity)
+        id: analyzer
+        if: always()
+        continue-on-error: true
         shell: pwsh
         run: |
           Import-Module PSScriptAnalyzer
-          Invoke-ScriptAnalyzer -Path .\Sapwood.ps1 `
-              -Settings .\.config\PSScriptAnalyzerSettings.psd1 `
-              -Severity Error -EnableExit
+          $findings = @(Invoke-ScriptAnalyzer -Path .\Sapwood.ps1 `
+              -Settings .\.config\PSScriptAnalyzerSettings.psd1 -Severity Error)
+          foreach ($finding in $findings) {
+              Write-Output ("::error title=PSScriptAnalyzer {0}::{1} (line {2})" -f `
+                  $finding.RuleName, $finding.Message, $finding.Line)
+          }
+          Write-Output ("{0} Error-severity finding(s)." -f $findings.Count)
+          if ($findings.Count -gt 0) { exit 1 }
 
       # Non-blocking: the full report is published as an artifact so the
       # Warning/Information baseline is visible. Promote to a blocking gate once
@@ -173,9 +212,10 @@ jobs:
               Format-Table -AutoSize |
               Out-String -Width 200 |
               Set-Content -Path testResults/psscriptanalyzer.txt -Encoding utf8
-          Write-Output ("{0} finding(s) across all severities." -f $findings.Count)
-          $findings | Group-Object RuleName | Sort-Object Count -Descending |
-              ForEach-Object { Write-Output ("  {0,5}  {1}" -f $_.Count, $_.Name) }
+          $grouped = ($findings | Group-Object RuleName | Sort-Object Count -Descending |
+              ForEach-Object { '{0}x {1}' -f $_.Count, $_.Name }) -join ', '
+          Write-Output ("{0} finding(s): {1}" -f $findings.Count, $grouped)
+          Write-Output ("::notice title=PSScriptAnalyzer baseline::{0} finding(s): {1}" -f $findings.Count, $grouped)
 
       - name: Upload reports
         if: always()
@@ -184,6 +224,19 @@ jobs:
           name: windows-test-reports
           path: testResults/
           if-no-files-found: ignore
+
+      - name: Fail the job if any gate failed
+        if: always()
+        shell: pwsh
+        run: |
+          $failed = @()
+          if ('${{ steps.pester.outcome }}' -ne 'success') { $failed += 'Pester' }
+          if ('${{ steps.pytest.outcome }}' -ne 'success') { $failed += 'pytest' }
+          if ('${{ steps.analyzer.outcome }}' -ne 'success') { $failed += 'PSScriptAnalyzer' }
+          if ($failed.Count -gt 0) {
+              throw ('Gate(s) failed: ' + ($failed -join ', ') + '. See the annotations above for messages.')
+          }
+          Write-Output 'All Windows gates passed.'
 
   rust:
     name: Rust edition (${{ matrix.os }})

@@ -67,14 +67,25 @@ def test_windows_job_fails_on_pester_failures():
     assert "throw" in text, "a red Pester run must fail the job"
 
 
-def test_windows_job_gates_psscriptAnalyzer_and_publishes_a_report():
+def test_windows_job_gates_psscriptanalyzer_and_publishes_a_report():
     job = _job(_workflow(), "windows")
     steps = {str(step.get("name", "")): step for step in job["steps"]}
     blocking = [name for name in steps if "Error severity" in name]
     report = [name for name in steps if "full report" in name]
     assert blocking and report, f"analyzer steps missing: {sorted(steps)}"
-    assert "-EnableExit" in str(steps[blocking[0]].get("run", ""))
+
+    gate = str(steps[blocking[0]].get("run", ""))
+    assert "-Severity Error" in gate
+    # Not -EnableExit: findings are emitted as annotations first, then the step
+    # fails, so the rule name and message survive GitHub's log-only view.
+    assert "::error title=PSScriptAnalyzer" in gate
+    assert "exit 1" in gate
+    assert steps[blocking[0]].get("id") == "analyzer", "the arbiter step needs this outcome"
+
     assert "PSScriptAnalyzerSettings.psd1" in _step_text(job)
+    assert str(steps[report[0]].get("continue-on-error")) in ("True", "true"), (
+        "the full report stays non-blocking until the baseline is clean"
+    )
 
 
 def test_rust_job_compiles_the_windows_cfg_branch():
@@ -91,9 +102,50 @@ def test_rust_job_compiles_the_windows_cfg_branch():
 def test_linux_job_runs_the_repository_integrity_gate():
     job = _job(_workflow(), "repo-integrity")
     assert job["runs-on"] == "ubuntu-latest"
-    text = _step_text(job)
-    assert "tools/check_repo.py" in text
-    assert "python -m pytest" in text
+    assert "tools/check_repo.py" in _step_text(job)
+
+
+def test_linux_job_does_not_run_the_pwsh_bridges():
+    # ubuntu runners have pwsh but no WPF and no Windows desktop, so the 86
+    # bridges would fail there instead of skipping. They run on Windows.
+    job = _job(_workflow(), "repo-integrity")
+    assert "python -m pytest" not in _step_text(job)
+    header = WORKFLOW.read_text(encoding="utf-8")
+    assert "pytest is deliberately not run on Linux" in header, (
+        "the Linux job must record why pytest does not run there"
+    )
+
+
+def test_windows_job_publishes_failure_annotations():
+    # Actions logs are only readable in the UI; annotations carry the messages.
+    text = _step_text(_job(_workflow(), "windows"))
+    assert "tools/report_failures.py --junit testResults/pester.xml" in text
+    assert "tools/report_failures.py --junit testResults/pytest-windows.xml" in text
+
+
+def test_windows_job_publishes_host_capabilities():
+    # The first thing to check when suites fail on a runner but pass locally.
+    text = _step_text(_job(_workflow(), "windows"))
+    for needle in ("ApartmentState", "LanguageMode", "PresentationFramework", "::notice title=Host capabilities"):
+        assert needle in text
+
+
+def test_pester_reports_through_junit_not_the_console():
+    text = _step_text(_job(_workflow(), "windows"))
+    assert "$config.Output.Verbosity = 'None'" in text
+    assert "testResults/pester.xml" in text
+    assert "JUnitXml" in text
+
+
+def test_a_single_step_arbitrates_the_windows_gates():
+    steps = _job(_workflow(), "windows")["steps"]
+    arbiter = [s for s in steps if "Fail the job if any gate failed" in str(s.get("name", ""))]
+    assert arbiter, "no arbiter step: a continue-on-error gate could pass silently"
+    assert arbiter[0].get("if") == "always()"
+    run = str(arbiter[0].get("run", ""))
+    for gate in ("steps.pester.outcome", "steps.pytest.outcome", "steps.analyzer.outcome"):
+        assert gate in run
+    assert "throw" in run
 
 
 def test_both_jobs_publish_test_reports():
