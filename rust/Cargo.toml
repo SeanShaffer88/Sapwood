@@ -1,0 +1,9 @@
+[package]
+name = "sapwood-rs"
+version = "0.1.0"
+edition = "2021"
+description = "Native Rust edition of Sapwood: read-only disk-usage scanner, headless core"
+license = "MIT"
+
+[profile.release]
+opt-level = 3
