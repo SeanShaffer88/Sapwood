@@ -1,45 +1,47 @@
-$repoRoot = Split-Path -Parent $PSScriptRoot
-. (Join-Path $repoRoot 'Sapwood.ps1')
+BeforeAll {
+    $repoRoot = Split-Path -Parent $PSScriptRoot
+    . (Join-Path $repoRoot 'Sapwood.ps1')
 
-function New-TopFilesTestModel {
-    param(
-        [Parameter(Mandatory)]
-        [long[]] $LogicalSizes,
+    function New-TopFilesTestModel {
+        param(
+            [Parameter(Mandatory)]
+            [long[]] $LogicalSizes,
 
-        [string[]] $Names
-    )
+            [string[]] $Names
+        )
 
-    $model = New-SapwoodCompactModel -RootFolderName 'root'
-    $ticks = 1L
-    $indices = [System.Collections.Generic.List[int]]::new()
+        $model = New-SapwoodCompactModel -RootFolderName 'root'
+        $ticks = 1L
+        $indices = [System.Collections.Generic.List[int]]::new()
 
-    for ($i = 0; $i -lt $LogicalSizes.Count; $i++) {
-        $name = if ($null -ne $Names -and $i -lt $Names.Count) {
-            $Names[$i]
+        for ($i = 0; $i -lt $LogicalSizes.Count; $i++) {
+            $name = if ($null -ne $Names -and $i -lt $Names.Count) {
+                $Names[$i]
+            }
+            else {
+                ('file{0}.bin' -f $i)
+            }
+
+            $fileIndex = AddFile -Model $model -Name $name -ParentFolderIndex 0 `
+                -LogicalBytes $LogicalSizes[$i] -UtcTicks $ticks -Flags ([byte]0)
+            $null = $indices.Add($fileIndex)
+            $ticks++
         }
-        else {
-            ('file{0}.bin' -f $i)
+
+        return [pscustomobject]@{
+            Model   = $model
+            Indices = $indices
         }
-
-        $fileIndex = AddFile -Model $model -Name $name -ParentFolderIndex 0 `
-            -LogicalBytes $LogicalSizes[$i] -UtcTicks $ticks -Flags ([byte]0)
-        $null = $indices.Add($fileIndex)
-        $ticks++
-    }
-
-    return [pscustomobject]@{
-        Model   = $model
-        Indices = $indices
     }
 }
 
 Describe 'New-SapwoodTopFilesHeap' {
     It 'starts empty with default capacity and no admission threshold' {
         $heap = New-SapwoodTopFilesHeap
-        Get-SapwoodTopFilesHeapCount -Heap $heap | Should Be 0
-        $heap.Capacity | Should Be $script:SapwoodTopFilesCap
-        $heap.AdmissionLogicalBytes | Should BeExactly ([long]::MinValue)
-        $heap.AdmissionWorstFileIndex | Should Be -1
+        Get-SapwoodTopFilesHeapCount -Heap $heap | Should -Be 0
+        $heap.Capacity | Should -Be $script:SapwoodTopFilesCap
+        $heap.AdmissionLogicalBytes | Should -BeExactly ([long]::MinValue)
+        $heap.AdmissionWorstFileIndex | Should -Be -1
     }
 }
 
@@ -53,16 +55,16 @@ Describe 'Add-SapwoodTopFilesCandidate retention' {
             Add-SapwoodTopFilesCandidate -Heap $heap -Model $fixture.Model -FileIndex $fileIndex
         }
 
-        Get-SapwoodTopFilesHeapCount -Heap $heap | Should Be 1000
-        $heap.AdmissionLogicalBytes | Should Be 2
+        Get-SapwoodTopFilesHeapCount -Heap $heap | Should -Be 1000
+        $heap.AdmissionLogicalBytes | Should -Be 2
 
         $snapshot = Get-SapwoodTopFilesSnapshot -Heap $heap -Model $fixture.Model
-        $snapshot.Count | Should Be 1000
-        $snapshot -contains 0 | Should Be $false
+        $snapshot.Count | Should -Be 1000
+        $snapshot -contains 0 | Should -Be $false
 
         for ($expectedSize = 1001; $expectedSize -ge 2; $expectedSize--) {
             $fileIndex = $expectedSize - 1
-            ($snapshot -contains $fileIndex) | Should Be $true
+            ($snapshot -contains $fileIndex) | Should -Be $true
         }
     }
 
@@ -77,9 +79,9 @@ Describe 'Add-SapwoodTopFilesCandidate retention' {
         }
 
         $snapshot = @(Get-SapwoodTopFilesSnapshot -Heap $heap -Model $fixture.Model)
-        $snapshot.Count | Should Be 2
-        $snapshot[0] | Should Be 0
-        $snapshot[1] | Should Be 1
+        $snapshot.Count | Should -Be 2
+        $snapshot[0] | Should -Be 0
+        $snapshot[1] | Should -Be 1
     }
 
     It 'orders snapshot descending by size then index then name' {
@@ -93,11 +95,11 @@ Describe 'Add-SapwoodTopFilesCandidate retention' {
         }
 
         $snapshot = @(Get-SapwoodTopFilesSnapshot -Heap $heap -Model $fixture.Model)
-        $snapshot.Count | Should Be 4
-        $snapshot[0] | Should Be 3
-        $snapshot[1] | Should Be 1
-        $snapshot[2] | Should Be 0
-        $snapshot[3] | Should Be 2
+        $snapshot.Count | Should -Be 4
+        $snapshot[0] | Should -Be 3
+        $snapshot[1] | Should -Be 1
+        $snapshot[2] | Should -Be 0
+        $snapshot[3] | Should -Be 2
     }
 }
 
@@ -113,12 +115,12 @@ Describe 'Add-SapwoodTopFilesCandidate performance smoke' {
         }
         $stopwatch.Stop()
 
-        Get-SapwoodTopFilesHeapCount -Heap $heap | Should Be 1000
-        $stopwatch.ElapsedMilliseconds | Should BeLessThan 5000
+        Get-SapwoodTopFilesHeapCount -Heap $heap | Should -Be 1000
+        $stopwatch.ElapsedMilliseconds | Should -BeLessThan 5000
 
         $snapshot = Get-SapwoodTopFilesSnapshot -Heap $heap -Model $fixture.Model
-        $snapshot.Count | Should Be 1000
-        $snapshot[0] | Should Be 4999
-        $snapshot[-1] | Should Be 4000
+        $snapshot.Count | Should -Be 1000
+        $snapshot[0] | Should -Be 4999
+        $snapshot[-1] | Should -Be 4000
     }
 }

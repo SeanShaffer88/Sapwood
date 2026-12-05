@@ -1,26 +1,28 @@
-$repoRoot = Split-Path -Parent $PSScriptRoot
-. (Join-Path $repoRoot 'Sapwood.ps1')
+BeforeAll {
+    $repoRoot = Split-Path -Parent $PSScriptRoot
+    . (Join-Path $repoRoot 'Sapwood.ps1')
 
-Invoke-SapwoodPreflight -TestOverride @{
-    SkipStaCheck = $true
-}
+    Invoke-SapwoodPreflight -TestOverride @{
+        SkipStaCheck = $true
+    }
 
-function New-SummaryPanelTestWindow {
-    param(
-        [string] $ScanRoot = 'C:\scan-root'
-    )
+    function New-SummaryPanelTestWindow {
+        param(
+            [string] $ScanRoot = 'C:\scan-root'
+        )
 
-    $window = New-SapwoodMainWindow
-    $ctx = Get-SapwoodWindowUiScanContext -Window $window
-    $ctx.UiModelLists = Copy-SapwoodCompactModelLists
-    $ctx.WorkerModelLists = Copy-SapwoodCompactModelLists
-    $ctx.ResultQueue = New-SapwoodScanResultQueue -BoundedCapacity 32 -MaxQueuedEntries 10000 -MaxQueuedPayloadBytes 16777216
-    $ctx.ScanStartedUtcTicks = [datetime]::UtcNow.AddSeconds(-65).Ticks
-    $ctx.ActiveScanRootPath = $ScanRoot
-    $null = Invoke-SapwoodUiTransitionScanState `
-        -Window $window `
-        -Event $script:SapwoodScanStateEvent_ScanStarted
-    return $window
+        $window = New-SapwoodMainWindow
+        $ctx = Get-SapwoodWindowUiScanContext -Window $window
+        $ctx.UiModelLists = Copy-SapwoodCompactModelLists
+        $ctx.WorkerModelLists = Copy-SapwoodCompactModelLists
+        $ctx.ResultQueue = New-SapwoodScanResultQueue -BoundedCapacity 32 -MaxQueuedEntries 10000 -MaxQueuedPayloadBytes 16777216
+        $ctx.ScanStartedUtcTicks = [datetime]::UtcNow.AddSeconds(-65).Ticks
+        $ctx.ActiveScanRootPath = $ScanRoot
+        $null = Invoke-SapwoodUiTransitionScanState `
+            -Window $window `
+            -Event $script:SapwoodScanStateEvent_ScanStarted
+        return $window
+    }
 }
 
 Describe 'Summary panel drain bindings' {
@@ -37,19 +39,19 @@ Describe 'Summary panel drain bindings' {
                 ProvisionalRootPercent  = 33.3
             }
         $added = Add-SapwoodScanResultBatch -Queue $ctx.ResultQueue -Batch $batch1 -TimeoutMilliseconds 1000
-        $added | Should Be $true
+        $added | Should -Be $true
 
         $null = Invoke-SapwoodUiDrainQueueTick -Window $window
         $model = Get-SapwoodSummaryPanelModel -Window $window
 
-        $model.ScanRoot | Should Be 'C:\projects\demo'
-        $model.ScanState | Should Match 'provisional totals'
-        $model.RootCoverage | Should Be '33.3% of root (provisional)'
-        $model.TotalLogical | Should Be '2 KiB (provisional)'
-        $model.FileCount | Should Be '2'
-        $model.FolderCount | Should Be '2'
-        $model.CurrentDirectory | Should Be 'C:\projects\demo\src'
-        $model.Elapsed | Should Match '^\d{2}:\d{2}:\d{2}$'
+        $model.ScanRoot | Should -Be 'C:\projects\demo'
+        $model.ScanState | Should -Match 'provisional totals'
+        $model.RootCoverage | Should -Be '33.3% of root (provisional)'
+        $model.TotalLogical | Should -Be '2 KiB (provisional)'
+        $model.FileCount | Should -Be '2'
+        $model.FolderCount | Should -Be '2'
+        $model.CurrentDirectory | Should -Be 'C:\projects\demo\src'
+        $model.Elapsed | Should -Match '^\d{2}:\d{2}:\d{2}$'
 
         $batch2 = New-SapwoodScanBatch `
             -ProgressPath 'C:\projects\demo\src\lib' `
@@ -60,14 +62,14 @@ Describe 'Summary panel drain bindings' {
                 ProvisionalRootPercent  = 66.7
             }
         $added = Add-SapwoodScanResultBatch -Queue $ctx.ResultQueue -Batch $batch2 -TimeoutMilliseconds 1000
-        $added | Should Be $true
+        $added | Should -Be $true
 
         $null = Invoke-SapwoodUiDrainQueueTick -Window $window
         $model = Get-SapwoodSummaryPanelModel -Window $window
 
-        $model.TotalLogical | Should Be '4 KiB (provisional)'
-        $model.RootCoverage | Should Be '66.7% of root (provisional)'
-        $model.CurrentDirectory | Should Be 'C:\projects\demo\src\lib'
+        $model.TotalLogical | Should -Be '4 KiB (provisional)'
+        $model.RootCoverage | Should -Be '66.7% of root (provisional)'
+        $model.CurrentDirectory | Should -Be 'C:\projects\demo\src\lib'
     }
 
     It 'labels partial terminal summary state and logical total after cancellation' {
@@ -95,8 +97,8 @@ Describe 'Summary panel drain bindings' {
         $null = Invoke-SapwoodUiDrainQueueTick -Window $window
         $model = Get-SapwoodSummaryPanelModel -Window $window
 
-        $model.ScanState | Should Match 'partial'
-        $model.TotalLogical | Should Be '512 B (partial)'
+        $model.ScanState | Should -Match 'partial'
+        $model.TotalLogical | Should -Be '512 B (partial)'
     }
 
     It 'shows issue totals including skipped categories in the summary strip' {
@@ -133,8 +135,8 @@ Describe 'Summary panel drain bindings' {
         $null = Invoke-SapwoodUiDrainQueueTick -Window $window
         $model = Get-SapwoodSummaryPanelModel -Window $window
 
-        $model.Issues | Should Match '^2 \('
-        $model.Issues | Should Match 'AccessDenied: 1'
-        $model.Issues | Should Match 'ReparseSkipped: 1'
+        $model.Issues | Should -Match '^2 \('
+        $model.Issues | Should -Match 'AccessDenied: 1'
+        $model.Issues | Should -Match 'ReparseSkipped: 1'
     }
 }

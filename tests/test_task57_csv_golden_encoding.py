@@ -78,7 +78,8 @@ def test_writer_contract_still_matches_the_fixture():
 def test_integration_suite_compares_raw_bytes():
     text = PESTER_TESTS.read_text(encoding="utf-8")
     assert "ReadAllBytes" in text
-    assert "$actual.Count | Should Be $expected.Count" in text
+    # Dashed form: the suites were migrated to Pester 5 conventions (AUDIT.md F16).
+    assert "$actual.Count | Should -Be $expected.Count" in text
 
 
 def test_git_will_not_normalise_the_golden_fixture():

@@ -1,52 +1,54 @@
-$repoRoot = Split-Path -Parent $PSScriptRoot
-. (Join-Path $repoRoot 'Sapwood.ps1')
+BeforeAll {
+    $repoRoot = Split-Path -Parent $PSScriptRoot
+    . (Join-Path $repoRoot 'Sapwood.ps1')
 
-Invoke-SapwoodPreflight -TestOverride @{
-    SkipStaCheck = $true
-}
-
-class SapwoodTestIndexedListProbe {
-    [object] $Inner
-    [int] $ReadCount
-
-    SapwoodTestIndexedListProbe([object] $inner) {
-        $this.Inner = $inner
-        $this.ReadCount = 0
+    Invoke-SapwoodPreflight -TestOverride @{
+        SkipStaCheck = $true
     }
 
-    [int] get_Count() {
-        return $this.Inner.Count
+    class SapwoodTestIndexedListProbe {
+        [object] $Inner
+        [int] $ReadCount
+
+        SapwoodTestIndexedListProbe([object] $inner) {
+            $this.Inner = $inner
+            $this.ReadCount = 0
+        }
+
+        [int] get_Count() {
+            return $this.Inner.Count
+        }
+
+        [object] get_Item([int] $index) {
+            $this.ReadCount++
+            return $this.Inner[$index]
+        }
     }
 
-    [object] get_Item([int] $index) {
-        $this.ReadCount++
-        return $this.Inner[$index]
-    }
-}
+    function New-SapwoodFolderDetailsChildFixtureLists {
+        $model = New-SapwoodCompactModel -RootFolderName 'root'
+        $model.FolderSubtreeLogicalBytes[0] = [long](500 * 1024)
 
-function New-SapwoodFolderDetailsChildFixtureLists {
-    $model = New-SapwoodCompactModel -RootFolderName 'root'
-    $model.FolderSubtreeLogicalBytes[0] = [long](500 * 1024)
+        for ($i = 0; $i -lt 500; $i++) {
+            $null = AddFile -Model $model -Name ('root-file{0:D3}' -f $i) -ParentFolderIndex 0 `
+                -LogicalBytes ([long](500 - $i)) -AllocatedBytes $script:SapwoodAllocatedBytesUnknown `
+                -UtcTicks ([long]0) -Flags ([byte]0)
+        }
 
-    for ($i = 0; $i -lt 500; $i++) {
-        $null = AddFile -Model $model -Name ('root-file{0:D3}' -f $i) -ParentFolderIndex 0 `
-            -LogicalBytes ([long](500 - $i)) -AllocatedBytes $script:SapwoodAllocatedBytesUnknown `
-            -UtcTicks ([long]0) -Flags ([byte]0)
-    }
+        $emptyChild = AddFolder -Model $model -Name 'empty-child' -ParentIndex 0
+        $model.FolderOwnFileStartIndices[0] = 0
+        $model.FolderOwnFileCounts[0] = 500
+        $model.FolderChildFolderStartIndices[0] = $emptyChild
+        $model.FolderChildFolderCounts[0] = 1
+        $model.FolderOwnFileStartIndices[$emptyChild] = 500
+        $model.FolderOwnFileCounts[$emptyChild] = 0
+        $model.FolderChildFolderStartIndices[$emptyChild] = $model.FolderNames.Count
+        $model.FolderChildFolderCounts[$emptyChild] = 0
 
-    $emptyChild = AddFolder -Model $model -Name 'empty-child' -ParentIndex 0
-    $model.FolderOwnFileStartIndices[0] = 0
-    $model.FolderOwnFileCounts[0] = 500
-    $model.FolderChildFolderStartIndices[0] = $emptyChild
-    $model.FolderChildFolderCounts[0] = 1
-    $model.FolderOwnFileStartIndices[$emptyChild] = 500
-    $model.FolderOwnFileCounts[$emptyChild] = 0
-    $model.FolderChildFolderStartIndices[$emptyChild] = $model.FolderNames.Count
-    $model.FolderChildFolderCounts[$emptyChild] = 0
-
-    return @{
-        Lists            = Copy-SapwoodCompactModelLists -Source $model
-        EmptyChildIndex  = $emptyChild
+        return @{
+            Lists            = Copy-SapwoodCompactModelLists -Source $model
+            EmptyChildIndex  = $emptyChild
+        }
     }
 }
 
@@ -64,10 +66,10 @@ Describe 'Folder details grid slice ranges' {
         $rows = Get-SapwoodFolderDetailsGridRows -ModelLists $lists -SelectedFolderIndex $emptyChildIndex
         $signature = Get-SapwoodFolderDetailsGridSignature -ModelLists $lists -SelectedFolderIndex $emptyChildIndex
 
-        $rows.Count | Should Be 0
-        $signature | Should Be ([string]$emptyChildIndex)
-        $fileParentProbe.ReadCount | Should BeLessThan 5
-        $folderParentProbe.ReadCount | Should BeLessThan 5
+        $rows.Count | Should -Be 0
+        $signature | Should -Be ([string]$emptyChildIndex)
+        $fileParentProbe.ReadCount | Should -BeLessThan 5
+        $folderParentProbe.ReadCount | Should -BeLessThan 5
     }
 
     It 'does not read file or folder row index 0 when the selected folder has zero own files and children' {
@@ -92,6 +94,6 @@ Describe 'Folder details grid slice ranges' {
         $null = Get-SapwoodFolderDetailsGridRows -ModelLists $lists -SelectedFolderIndex $emptyChild
         $null = Get-SapwoodFolderDetailsGridSignature -ModelLists $lists -SelectedFolderIndex $emptyChild
 
-        $fileNameProbe.ReadCount | Should Be 0
+        $fileNameProbe.ReadCount | Should -Be 0
     }
 }

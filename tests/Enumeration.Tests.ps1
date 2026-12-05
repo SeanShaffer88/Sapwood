@@ -1,8 +1,10 @@
-$repoRoot = Split-Path -Parent $PSScriptRoot
-. (Join-Path $repoRoot 'Sapwood.ps1')
+BeforeAll {
+    $repoRoot = Split-Path -Parent $PSScriptRoot
+    . (Join-Path $repoRoot 'Sapwood.ps1')
 
-$setupScript = Join-Path $PSScriptRoot 'fixtures/enumeration/Setup-EnumerationFixtures.ps1'
-$fixtureInfo = & $setupScript
+    $setupScript = Join-Path $PSScriptRoot 'fixtures/enumeration/Setup-EnumerationFixtures.ps1'
+    $fixtureInfo = & $setupScript
+}
 
 Describe 'Enumerate-DirectoryStack fixture tree' {
     It 'returns hidden, system, and normal entry names' {
@@ -11,19 +13,19 @@ Describe 'Enumerate-DirectoryStack fixture tree' {
         )
 
         foreach ($expectedName in $fixtureInfo.ExpectedNames) {
-            ($collected -contains $expectedName) | Should Be $true
+            ($collected -contains $expectedName) | Should -Be $true
         }
 
-        ($collected -contains 'secret.txt') | Should Be $false
+        ($collected -contains 'secret.txt') | Should -Be $false
     }
 
     It 'reads metadata fields from each enumerated entry without cmdlet per file' {
         $sample = Enumerate-DirectoryStack -Root $fixtureInfo.TreeRoot | Select-Object -First 1
 
-        $sample.Name | Should Not BeNullOrEmpty
-        $sample.Attributes | Should Not Be $null
+        $sample.Name | Should -Not -BeNullOrEmpty
+        $sample.Attributes | Should -Not -Be $null
         $sample.LastWriteTimeUtc | Should BeOfType [datetime]
-        $sample.Entry | Should Not Be $null
+        $sample.Entry | Should -Not -Be $null
     }
 }
 
@@ -42,9 +44,9 @@ Describe 'Enumerate-DirectoryStack inaccessible directory' {
             $null = $collected.Add($_.Name)
         }
 
-        $handlerPaths.Count | Should BeGreaterThan 0
-        (@($handlerPaths) -contains $fixtureInfo.DeniedDir) | Should Be $true
-        (@($collected) -contains 'secret.txt') | Should Be $false
-        ((@($collected) | Where-Object { $_ -eq 'denied' }).Count -le 1) | Should Be $true
+        $handlerPaths.Count | Should -BeGreaterThan 0
+        (@($handlerPaths) -contains $fixtureInfo.DeniedDir) | Should -Be $true
+        (@($collected) -contains 'secret.txt') | Should -Be $false
+        ((@($collected) | Where-Object { $_ -eq 'denied' }).Count -le 1) | Should -Be $true
     }
 }

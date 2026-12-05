@@ -1,37 +1,39 @@
-$repoRoot = Split-Path -Parent $PSScriptRoot
-. (Join-Path $repoRoot 'Sapwood.ps1')
+BeforeAll {
+    $repoRoot = Split-Path -Parent $PSScriptRoot
+    . (Join-Path $repoRoot 'Sapwood.ps1')
 
-function Get-SapwoodCsvExportDataLines {
-    param(
-        [Parameter(Mandatory)]
-        [string] $Path
-    )
+    function Get-SapwoodCsvExportDataLines {
+        param(
+            [Parameter(Mandatory)]
+            [string] $Path
+        )
 
-    $text = [System.IO.File]::ReadAllText($Path, [System.Text.UTF8Encoding]::new($true))
-    $lines = @($text -split "`r`n" | Where-Object { $_ -and -not $_.StartsWith('#') })
-    return $lines
-}
+        $text = [System.IO.File]::ReadAllText($Path, [System.Text.UTF8Encoding]::new($true))
+        $lines = @($text -split "`r`n" | Where-Object { $_ -and -not $_.StartsWith('#') })
+        return $lines
+    }
 
-function New-CsvExportColumnsFixtureModel {
-    param(
-        [string] $RootPath = 'C:\ExportFixture',
-        [string] $FileName = 'sample.txt',
-        [long] $UtcTicks = 0,
-        [long] $LogicalBytes = 2048
-    )
+    function New-CsvExportColumnsFixtureModel {
+        param(
+            [string] $RootPath = 'C:\ExportFixture',
+            [string] $FileName = 'sample.txt',
+            [long] $UtcTicks = 0,
+            [long] $LogicalBytes = 2048
+        )
 
-    $model = New-SapwoodCompactModel -RootFolderName $RootPath
-    $model.FolderSubtreeLogicalBytes[0] = $LogicalBytes
-    $model.FolderSubtreeFileCounts[0] = 1
-    $model.FolderSubtreeFolderCounts[0] = 0
-    $model.FolderCompressedSparseCounts[0] = 0
-    $model.FolderStatusBytes[0] = [byte]0
+        $model = New-SapwoodCompactModel -RootFolderName $RootPath
+        $model.FolderSubtreeLogicalBytes[0] = $LogicalBytes
+        $model.FolderSubtreeFileCounts[0] = 1
+        $model.FolderSubtreeFolderCounts[0] = 0
+        $model.FolderCompressedSparseCounts[0] = 0
+        $model.FolderStatusBytes[0] = [byte]0
 
-    $null = AddFile -Model $model -Name $FileName -ParentFolderIndex 0 `
-        -LogicalBytes $LogicalBytes -AllocatedBytes $script:SapwoodAllocatedBytesUnknown `
-        -UtcTicks $UtcTicks -Flags ([byte]0)
+        $null = AddFile -Model $model -Name $FileName -ParentFolderIndex 0 `
+            -LogicalBytes $LogicalBytes -AllocatedBytes $script:SapwoodAllocatedBytesUnknown `
+            -UtcTicks $UtcTicks -Flags ([byte]0)
 
-    return $model
+        return $model
+    }
 }
 
 Describe 'Get-SapwoodCsvExportFolderDetailsRowsFromSnapshot' {
@@ -45,10 +47,10 @@ Describe 'Get-SapwoodCsvExportFolderDetailsRowsFromSnapshot' {
         }
 
         $exportRows = @(Get-SapwoodCsvExportFolderDetailsRowsFromSnapshot -Snapshot $snapshot)
-        $exportRows[0][5] | Should Be 'Modified'
+        $exportRows[0][5] | Should -Be 'Modified'
         $dataRow = $exportRows[1]
-        $dataRow[5] | Should Match '^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d+[+-]\d{2}:\d{2}$'
-        ([DateTimeOffset]::Parse([string]$dataRow[5])).UtcTicks | Should Be $knownTicks
+        $dataRow[5] | Should -Match '^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d+[+-]\d{2}:\d{2}$'
+        ([DateTimeOffset]::Parse([string]$dataRow[5])).UtcTicks | Should -Be $knownTicks
 
         $zeroLists = Copy-SapwoodCompactModelLists -Source (New-CsvExportColumnsFixtureModel -UtcTicks 0)
         $zeroSnapshot = @{
@@ -57,7 +59,7 @@ Describe 'Get-SapwoodCsvExportFolderDetailsRowsFromSnapshot' {
             SelectedFolderPath    = 'C:\ExportFixture'
         }
         $zeroRow = @(Get-SapwoodCsvExportFolderDetailsRowsFromSnapshot -Snapshot $zeroSnapshot)[1]
-        $zeroRow[5] | Should Be ''
+        $zeroRow[5] | Should -Be ''
     }
 
     It 'prefixes formula injection in exported Path cells only in the written file' {
@@ -85,7 +87,7 @@ Describe 'Get-SapwoodCsvExportFolderDetailsRowsFromSnapshot' {
             $exportPath = Join-Path $tempDir 'export.csv'
             Export-SapwoodCsvFromSnapshot -Path $exportPath -Snapshot $snapshot
             $dataLine = (Get-SapwoodCsvExportDataLines -Path $exportPath)[1]
-            $dataLine | Should Match "^File,'=C:\\Inject\\sample\.txt,"
+            $dataLine | Should -Match "^File,'=C:\\Inject\\sample\.txt,"
         }
         finally {
             if (Test-Path -LiteralPath $tempDir) {
@@ -106,9 +108,9 @@ Describe 'Get-SapwoodCsvExportLargestFilesRowsFromSnapshot' {
         }
 
         $exportRows = @(Get-SapwoodCsvExportLargestFilesRowsFromSnapshot -Snapshot $snapshot)
-        $exportRows[0][4] | Should Be 'Modified'
+        $exportRows[0][4] | Should -Be 'Modified'
         $dataRow = $exportRows[1]
-        $dataRow[4] | Should Match '^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d+[+-]\d{2}:\d{2}$'
+        $dataRow[4] | Should -Match '^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d+[+-]\d{2}:\d{2}$'
 
         $zeroModel = New-CsvExportColumnsFixtureModel -UtcTicks 0
         $zeroSnapshot = @{
@@ -116,6 +118,6 @@ Describe 'Get-SapwoodCsvExportLargestFilesRowsFromSnapshot' {
             HeapFileIndices = @(0)
         }
         $zeroData = @(Get-SapwoodCsvExportLargestFilesRowsFromSnapshot -Snapshot $zeroSnapshot)[1]
-        $zeroData[4] | Should Be ''
+        $zeroData[4] | Should -Be ''
     }
 }

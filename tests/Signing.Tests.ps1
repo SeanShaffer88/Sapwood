@@ -1,45 +1,47 @@
-$repoRoot = Split-Path -Parent $PSScriptRoot
-$docPath = Join-Path $repoRoot 'docs/signing.md'
+BeforeAll {
+    $repoRoot = Split-Path -Parent $PSScriptRoot
+    $docPath = Join-Path $repoRoot 'docs/signing.md'
+}
 
 Describe 'Signing documentation' {
     It 'exists at docs/signing.md' {
-        Test-Path -LiteralPath $docPath | Should Be $true
+        Test-Path -LiteralPath $docPath | Should -Be $true
     }
 
     It 'includes Sign section' {
         $text = Get-Content -LiteralPath $docPath -Raw
-        $text | Should Match '(?m)^##\s+Sign\s*$'
+        $text | Should -Match '(?m)^##\s+Sign\s*$'
     }
 
     It 'includes Verify section' {
         $text = Get-Content -LiteralPath $docPath -Raw
-        $text | Should Match '(?m)^##\s+Verify\s*$'
+        $text | Should -Match '(?m)^##\s+Verify\s*$'
     }
 
     It 'includes AllSigned section' {
         $text = Get-Content -LiteralPath $docPath -Raw
-        $text | Should Match '(?m)^##\s+AllSigned\s*$'
+        $text | Should -Match '(?m)^##\s+AllSigned\s*$'
     }
 
     It 'documents Set-AuthenticodeSignature' {
         $text = Get-Content -LiteralPath $docPath -Raw
-        $text | Should Match 'Set-AuthenticodeSignature'
+        $text | Should -Match 'Set-AuthenticodeSignature'
     }
 
     It 'documents Get-AuthenticodeSignature verification' {
         $text = Get-Content -LiteralPath $docPath -Raw
-        $text | Should Match 'Get-AuthenticodeSignature'
+        $text | Should -Match 'Get-AuthenticodeSignature'
     }
 
     It 'documents thumbprint publication' {
         $text = Get-Content -LiteralPath $docPath -Raw
-        $text | Should Match '(?i)thumbprint'
+        $text | Should -Match '(?i)thumbprint'
     }
 
     It 'states the script does not self-modify at runtime' {
         $plain = (Get-Content -LiteralPath $docPath -Raw) -replace '\*', ''
-        $plain | Should Match '(?i)does not sign itself'
-        $plain | Should Match '(?i)does not write to its own path'
+        $plain | Should -Match '(?i)does not sign itself'
+        $plain | Should -Match '(?i)does not write to its own path'
     }
 }
 
@@ -250,9 +252,9 @@ Describe 'AllSigned execution policy with test code-signing certificate' {
         $scanRoot = Join-Path $PSScriptRoot 'fixtures\standard-tree\tree'
         $pwshPath = Get-SapwoodSigningTestPwshPath
 
-        Test-Path -LiteralPath $sourceScript | Should Be $true
-        Test-Path -LiteralPath $scanRoot | Should Be $true
-        $pwshPath | Should Not BeNullOrEmpty
+        Test-Path -LiteralPath $sourceScript | Should -Be $true
+        Test-Path -LiteralPath $scanRoot | Should -Be $true
+        $pwshPath | Should -Not -BeNullOrEmpty
 
         $tempDir = Join-Path ([System.IO.Path]::GetTempPath()) ("Sapwood-SigningTest-{0}" -f [guid]::NewGuid())
         New-Item -ItemType Directory -Path $tempDir -Force | Out-Null
@@ -269,10 +271,10 @@ Describe 'AllSigned execution policy with test code-signing certificate' {
                 -FilePath $signedScript `
                 -Certificate $cert `
                 -HashAlgorithm SHA256
-            $signature.Status | Should Be 'Valid'
+            $signature.Status | Should -Be 'Valid'
 
             $verify = Get-AuthenticodeSignature -FilePath $signedScript
-            $verify.Status | Should Be 'Valid'
+            $verify.Status | Should -Be 'Valid'
 
             $argumentList = @(
                 '-NoProfile'
@@ -292,7 +294,7 @@ Describe 'AllSigned execution policy with test code-signing certificate' {
                 -PassThru `
                 -NoNewWindow
 
-            $process.ExitCode | Should Be 0
+            $process.ExitCode | Should -Be 0
         }
         finally {
             try {

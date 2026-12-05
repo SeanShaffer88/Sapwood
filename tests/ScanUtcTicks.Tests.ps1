@@ -1,29 +1,31 @@
-$repoRoot = Split-Path -Parent $PSScriptRoot
-. (Join-Path $repoRoot 'Sapwood.ps1')
+BeforeAll {
+    $repoRoot = Split-Path -Parent $PSScriptRoot
+    . (Join-Path $repoRoot 'Sapwood.ps1')
 
-$setupScript = Join-Path $PSScriptRoot 'fixtures/standard-tree/Setup-StandardTreeFixture.ps1'
-$fixtureInfo = & $setupScript
+    $setupScript = Join-Path $PSScriptRoot 'fixtures/standard-tree/Setup-StandardTreeFixture.ps1'
+    $fixtureInfo = & $setupScript
+}
 
 Describe 'Headless scan UTC tick fields' {
     It 'includes scanStartedUtcTicks and scanFinishedUtcTicks in JSON summary after a complete scan' {
         $scanResult = Invoke-SapwoodHeadlessScan -RootPath $fixtureInfo.TreeRoot
-        $scanResult.ScanState | Should Be $script:SapwoodScanState_Completed
+        $scanResult.ScanState | Should -Be $script:SapwoodScanState_Completed
 
         [long] $startTicks = [long]$scanResult.ScanStartedUtcTicks
         [long] $finishTicks = [long]$scanResult.ScanFinishedUtcTicks
-        $startTicks | Should BeGreaterThan 0
-        $finishTicks | Should BeGreaterThan 0
-        ($finishTicks -ge $startTicks) | Should Be $true
+        $startTicks | Should -BeGreaterThan 0
+        $finishTicks | Should -BeGreaterThan 0
+        ($finishTicks -ge $startTicks) | Should -Be $true
 
         $summary = New-SapwoodHeadlessScanResultSummary -ScanResult $scanResult -ScanGuid ([guid]::NewGuid().ToString())
-        $summary.ContainsKey('scanStartedUtcTicks') | Should Be $true
-        $summary.ContainsKey('scanFinishedUtcTicks') | Should Be $true
-        [long]$summary['scanStartedUtcTicks'] | Should Be $startTicks
-        [long]$summary['scanFinishedUtcTicks'] | Should Be $finishTicks
+        $summary.ContainsKey('scanStartedUtcTicks') | Should -Be $true
+        $summary.ContainsKey('scanFinishedUtcTicks') | Should -Be $true
+        [long]$summary['scanStartedUtcTicks'] | Should -Be $startTicks
+        [long]$summary['scanFinishedUtcTicks'] | Should -Be $finishTicks
 
         $json = $summary | ConvertTo-Json -Compress
-        $json | Should Match 'scanStartedUtcTicks'
-        $json | Should Match 'scanFinishedUtcTicks'
+        $json | Should -Match 'scanStartedUtcTicks'
+        $json | Should -Match 'scanFinishedUtcTicks'
     }
 }
 
@@ -52,13 +54,13 @@ Describe 'MTA worker terminal UTC finish tick' {
                 }
             }
 
-            $null -eq $terminal | Should Be $false
+            $null -eq $terminal | Should -Be $false
             [long] $finishTicks = [long]$terminal.ScanFinishedUtcTicks
-            $finishTicks | Should BeGreaterThan 0
+            $finishTicks | Should -BeGreaterThan 0
 
             $output = Wait-SapwoodScanWorker -Session $session -TimeoutMilliseconds 15000
             $session = $null
-            [long]$output[-1].ScanFinishedUtcTicks | Should Be $finishTicks
+            [long]$output[-1].ScanFinishedUtcTicks | Should -Be $finishTicks
         }
         finally {
             if ($null -ne $session) {

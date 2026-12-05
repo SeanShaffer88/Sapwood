@@ -1,37 +1,39 @@
-$repoRoot = Split-Path -Parent $PSScriptRoot
-. (Join-Path $repoRoot 'Sapwood.ps1')
+BeforeAll {
+    $repoRoot = Split-Path -Parent $PSScriptRoot
+    . (Join-Path $repoRoot 'Sapwood.ps1')
 
-Invoke-SapwoodPreflight -TestOverride @{
-    SkipStaCheck = $true
-}
+    Invoke-SapwoodPreflight -TestOverride @{
+        SkipStaCheck = $true
+    }
 
-function New-GridMaterializationSnapshot {
-    $model = New-SapwoodCompactModel -RootFolderName 'root'
-    $model.FolderSubtreeLogicalBytes[0] = [long]10000
+    function New-GridMaterializationSnapshot {
+        $model = New-SapwoodCompactModel -RootFolderName 'root'
+        $model.FolderSubtreeLogicalBytes[0] = [long]10000
 
-    $big = AddFolder -Model $model -Name 'big' -ParentIndex 0
-    $small = AddFolder -Model $model -Name 'small' -ParentIndex 0
-    $model.FolderChildFolderStartIndices[0] = $big
-    $model.FolderChildFolderCounts[0] = 2
-    $model.FolderOwnFileStartIndices[0] = 0
-    $model.FolderSubtreeLogicalBytes[$big] = [long]5000
-    $model.FolderSubtreeLogicalBytes[$small] = [long]1000
-    $model.FolderSubtreeFileCounts[$big] = 2
-    $model.FolderSubtreeFolderCounts[$big] = 0
-    $model.FolderCompressedSparseCounts[$big] = 1
-    $model.FolderStatusBytes[$big] = [byte]0x02
+        $big = AddFolder -Model $model -Name 'big' -ParentIndex 0
+        $small = AddFolder -Model $model -Name 'small' -ParentIndex 0
+        $model.FolderChildFolderStartIndices[0] = $big
+        $model.FolderChildFolderCounts[0] = 2
+        $model.FolderOwnFileStartIndices[0] = 0
+        $model.FolderSubtreeLogicalBytes[$big] = [long]5000
+        $model.FolderSubtreeLogicalBytes[$small] = [long]1000
+        $model.FolderSubtreeFileCounts[$big] = 2
+        $model.FolderSubtreeFolderCounts[$big] = 0
+        $model.FolderCompressedSparseCounts[$big] = 1
+        $model.FolderStatusBytes[$big] = [byte]0x02
 
-    $null = AddFile -Model $model -Name 'zebra.dat' -ParentFolderIndex 0 `
-        -LogicalBytes ([long]3000) -AllocatedBytes $script:SapwoodAllocatedBytesUnknown `
-        -UtcTicks ([long]0) -Flags ([byte]0)
-    $null = AddFile -Model $model -Name 'alpha.dat' -ParentFolderIndex 0 `
-        -LogicalBytes ([long]3000) -AllocatedBytes $script:SapwoodAllocatedBytesUnknown `
-        -UtcTicks ([long]0) -Flags $script:SapwoodFileFlag_Compressed
-    $null = AddFile -Model $model -Name 'tiny.dat' -ParentFolderIndex 0 `
-        -LogicalBytes ([long]100) -AllocatedBytes $script:SapwoodAllocatedBytesUnknown `
-        -UtcTicks ([long]0) -Flags ([byte]0)
+        $null = AddFile -Model $model -Name 'zebra.dat' -ParentFolderIndex 0 `
+            -LogicalBytes ([long]3000) -AllocatedBytes $script:SapwoodAllocatedBytesUnknown `
+            -UtcTicks ([long]0) -Flags ([byte]0)
+        $null = AddFile -Model $model -Name 'alpha.dat' -ParentFolderIndex 0 `
+            -LogicalBytes ([long]3000) -AllocatedBytes $script:SapwoodAllocatedBytesUnknown `
+            -UtcTicks ([long]0) -Flags $script:SapwoodFileFlag_Compressed
+        $null = AddFile -Model $model -Name 'tiny.dat' -ParentFolderIndex 0 `
+            -LogicalBytes ([long]100) -AllocatedBytes $script:SapwoodAllocatedBytesUnknown `
+            -UtcTicks ([long]0) -Flags ([byte]0)
 
-    return Copy-SapwoodCompactModelLists -Source $model
+        return Copy-SapwoodCompactModelLists -Source $model
+    }
 }
 
 Describe 'Folder details grid materialization' {
@@ -39,22 +41,22 @@ Describe 'Folder details grid materialization' {
         $lists = New-GridMaterializationSnapshot
         $rows = Get-SapwoodFolderDetailsGridRows -ModelLists $lists -SelectedFolderIndex 0
 
-        $rows.Count | Should Be 5
-        @($rows | ForEach-Object { $_.Name }) | Should Be @('big', 'alpha.dat', 'zebra.dat', 'small', 'tiny.dat')
-        $rows[0].IsFolder | Should Be $true
-        $rows[0].Files | Should Be 2
-        $rows[0].Status | Should Be '0x02'
-        $rows[1].IsFolder | Should Be $false
-        $rows[1].Flags | Should Be 'Compressed'
-        $rows[2].Name | Should Be 'zebra.dat'
-        $rows[1].RootPercent | Should Be '30.0%'
+        $rows.Count | Should -Be 5
+        @($rows | ForEach-Object { $_.Name }) | Should -Be @('big', 'alpha.dat', 'zebra.dat', 'small', 'tiny.dat')
+        $rows[0].IsFolder | Should -Be $true
+        $rows[0].Files | Should -Be 2
+        $rows[0].Status | Should -Be '0x02'
+        $rows[1].IsFolder | Should -Be $false
+        $rows[1].Flags | Should -Be 'Compressed'
+        $rows[2].Name | Should -Be 'zebra.dat'
+        $rows[1].RootPercent | Should -Be '30.0%'
     }
 
     It 'keeps stable tie order by name when logical sizes match' {
         $lists = New-GridMaterializationSnapshot
         $rows = Get-SapwoodFolderDetailsGridRows -ModelLists $lists -SelectedFolderIndex 0
         $tied = @($rows | Where-Object { -not $_.IsFolder -and [long]$_.LogicalBytes -eq 3000 })
-        @($tied | ForEach-Object { $_.Name }) | Should Be @('alpha.dat', 'zebra.dat')
+        @($tied | ForEach-Object { $_.Name }) | Should -Be @('alpha.dat', 'zebra.dat')
     }
 
     It 'sorts ten thousand rows in under two seconds' {
@@ -73,10 +75,10 @@ Describe 'Folder details grid materialization' {
         $rows = Get-SapwoodFolderDetailsGridRows -ModelLists $lists -SelectedFolderIndex 0
         $sw.Stop()
 
-        $rows.Count | Should Be 10000
-        $rows[0].Name | Should Be 'file00000'
-        $rows[9999].Name | Should Be 'file09999'
-        ($sw.Elapsed.TotalSeconds -lt 2) | Should Be $true
+        $rows.Count | Should -Be 10000
+        $rows[0].Name | Should -Be 'file00000'
+        $rows[9999].Name | Should -Be 'file09999'
+        ($sw.Elapsed.TotalSeconds -lt 2) | Should -Be $true
     }
 
     It 'binds hashtable grids by key so folder and file cells are not blank' {
@@ -85,21 +87,21 @@ Describe 'Folder details grid materialization' {
         $filesGrid = Get-SapwoodMainWindowNamedElement -Window $window -Name 'FilesGrid'
         $issuesGrid = Get-SapwoodMainWindowNamedElement -Window $window -Name 'IssuesGrid'
 
-        @($folderGrid.Columns | ForEach-Object { $_.Binding.Path.Path }) | Should Be @(
+        @($folderGrid.Columns | ForEach-Object { $_.Binding.Path.Path }) | Should -Be @(
             '[Name]', '[Logical]', '[Allocated]', '[RootPercent]', '[Modified]',
             '[LastActivity]', '[Stale]', '[Files]', '[Subfolders]',
             '[CompressedSparseCount]', '[Flags]', '[Status]'
         )
-        @($filesGrid.Columns | ForEach-Object { $_.Binding.Path.Path }) | Should Be @(
+        @($filesGrid.Columns | ForEach-Object { $_.Binding.Path.Path }) | Should -Be @(
             '[Path]', '[Logical]', '[Allocated]', '[RootPercent]', '[Modified]', '[Flags]'
         )
-        @($folderGrid.Columns | ForEach-Object { [string]$_.Header }) | Should Be @(
+        @($folderGrid.Columns | ForEach-Object { [string]$_.Header }) | Should -Be @(
             'Name', 'Logical', 'Allocated', '% of Root', 'Modified',
             'Last activity', 'Stale (>1y)', 'Files', 'Subfolders',
             'Compressed/Sparse', 'Flags', 'Status'
         )
-        $issuesGrid.Columns[0].Binding.Path.Path | Should Be 'Timestamp'
-        $issuesGrid.Columns[3].Binding.Path.Path | Should Be 'Path'
+        $issuesGrid.Columns[0].Binding.Path.Path | Should -Be 'Timestamp'
+        $issuesGrid.Columns[3].Binding.Path.Path | Should -Be 'Path'
     }
 
     It 'leaves folder Modified blank and formats file UTC ticks in local time' {
@@ -125,13 +127,13 @@ Describe 'Folder details grid materialization' {
         $datedRow = $rows | Where-Object { $_.Name -eq 'dated.bin' } | Select-Object -First 1
         $untimedRow = $rows | Where-Object { $_.Name -eq 'untimed.bin' } | Select-Object -First 1
 
-        $folderRow.Modified | Should Be ''
-        $folderRow.LastActivity | Should Be ''
-        $folderRow.Stale | Should Be ''
-        $datedRow.Modified | Should Be (Format-SapwoodLocalTimeFromUtcTicks -UtcTicks $knownTicks)
-        $datedRow.Modified | Should Match '^\d{4}-\d{2}-\d{2} \d{2}:\d{2} [+-]\d{2}:\d{2}$'
-        $untimedRow.Modified | Should Be ''
-        $datedRow.LastActivity | Should Be ''
-        $datedRow.Stale | Should Be ''
+        $folderRow.Modified | Should -Be ''
+        $folderRow.LastActivity | Should -Be ''
+        $folderRow.Stale | Should -Be ''
+        $datedRow.Modified | Should -Be (Format-SapwoodLocalTimeFromUtcTicks -UtcTicks $knownTicks)
+        $datedRow.Modified | Should -Match '^\d{4}-\d{2}-\d{2} \d{2}:\d{2} [+-]\d{2}:\d{2}$'
+        $untimedRow.Modified | Should -Be ''
+        $datedRow.LastActivity | Should -Be ''
+        $datedRow.Stale | Should -Be ''
     }
 }

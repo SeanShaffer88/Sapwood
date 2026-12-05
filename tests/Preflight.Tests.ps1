@@ -1,31 +1,33 @@
-$repoRoot = Split-Path -Parent $PSScriptRoot
-. (Join-Path $repoRoot 'Sapwood.ps1')
+BeforeAll {
+    $repoRoot = Split-Path -Parent $PSScriptRoot
+    . (Join-Path $repoRoot 'Sapwood.ps1')
 
-$script:PreflightMeetsHostVersion = [version]$PSVersionTable.PSVersion -ge [version]'7.4'
+    $script:PreflightMeetsHostVersion = [version]$PSVersionTable.PSVersion -ge [version]'7.4'
 
-function Assert-SapwoodPreflightThrowsMatching {
-    param(
-        [Parameter(Mandatory)]
-        [scriptblock] $ScriptBlock,
+    function Assert-SapwoodPreflightThrowsMatching {
+        param(
+            [Parameter(Mandatory)]
+            [scriptblock] $ScriptBlock,
 
-        [Parameter(Mandatory)]
-        [string] $ExpectedFragment
-    )
+            [Parameter(Mandatory)]
+            [string] $ExpectedFragment
+        )
 
-    $threw = $false
-    try {
-        & $ScriptBlock
+        $threw = $false
+        try {
+            & $ScriptBlock
+        }
+        catch {
+            $threw = $true
+            $_.Exception.Message | Should -Match $ExpectedFragment
+        }
+        $threw | Should -Be $true
     }
-    catch {
-        $threw = $true
-        $_.Exception.Message | Should Match $ExpectedFragment
-    }
-    $threw | Should Be $true
 }
 
 Describe 'Invoke-SapwoodPreflight success' {
     It 'passes in the current full-language STA session' -Skip:(-not $script:PreflightMeetsHostVersion) {
-        { Invoke-SapwoodPreflight -TestOverride @{ SuppressExit = $true } } | Should Not Throw
+        { Invoke-SapwoodPreflight -TestOverride @{ SuppressExit = $true } } | Should -Not -Throw
     }
 
     It 'records a long-path policy awareness hint' {
@@ -34,8 +36,8 @@ Describe 'Invoke-SapwoodPreflight success' {
             PSVersion    = '7.4.0'
             SkipWpfLoad  = $true
         }
-        $script:SapwoodLongPathPolicyHint | Should Match 'LongPathsEnabled'
-        $script:SapwoodLongPathPolicyHint | Should Match 'does not change system policy'
+        $script:SapwoodLongPathPolicyHint | Should -Match 'LongPathsEnabled'
+        $script:SapwoodLongPathPolicyHint | Should -Match 'does not change system policy'
     }
 }
 

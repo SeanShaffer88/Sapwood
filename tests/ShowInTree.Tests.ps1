@@ -1,21 +1,23 @@
-$repoRoot = Split-Path -Parent $PSScriptRoot
-. (Join-Path $repoRoot 'Sapwood.ps1')
+BeforeAll {
+    $repoRoot = Split-Path -Parent $PSScriptRoot
+    . (Join-Path $repoRoot 'Sapwood.ps1')
 
-Invoke-SapwoodPreflight -TestOverride @{
-    SkipStaCheck = $true
-}
+    Invoke-SapwoodPreflight -TestOverride @{
+        SkipStaCheck = $true
+    }
 
-function New-ShowInTreeTestModel {
-    $model = New-SapwoodCompactModel -RootFolderName 'C:\ScanRoot'
-    $data = AddFolder -Model $model -Name 'data' -ParentIndex 0
-    $null = AddFile -Model $model -Name 'big.bin' -ParentFolderIndex $data `
-        -LogicalBytes ([long]900) -AllocatedBytes $script:SapwoodAllocatedBytesUnknown `
-        -UtcTicks ([long]1) -Flags ([byte]0)
-    $model.FolderSubtreeLogicalBytes[0] = [long]900
-    $model.FolderSubtreeLogicalBytes[$data] = [long]900
-    $model.FolderChildFolderStartIndices[0] = $data
-    $model.FolderOwnFileStartIndices[$data] = 0
-    return $model
+    function New-ShowInTreeTestModel {
+        $model = New-SapwoodCompactModel -RootFolderName 'C:\ScanRoot'
+        $data = AddFolder -Model $model -Name 'data' -ParentIndex 0
+        $null = AddFile -Model $model -Name 'big.bin' -ParentFolderIndex $data `
+            -LogicalBytes ([long]900) -AllocatedBytes $script:SapwoodAllocatedBytesUnknown `
+            -UtcTicks ([long]1) -Flags ([byte]0)
+        $model.FolderSubtreeLogicalBytes[0] = [long]900
+        $model.FolderSubtreeLogicalBytes[$data] = [long]900
+        $model.FolderChildFolderStartIndices[0] = $data
+        $model.FolderOwnFileStartIndices[$data] = 0
+        return $model
+    }
 }
 
 Describe 'Show in tree' {
@@ -35,20 +37,20 @@ Describe 'Show in tree' {
         Update-SapwoodPathActionButtons -Window $window
 
         $showButton = Get-SapwoodMainWindowNamedElement -Window $window -Name 'ShowInTreeButton'
-        $showButton.IsEnabled | Should Be $true
+        $showButton.IsEnabled | Should -Be $true
 
         $result = Invoke-SapwoodUiHandleShowInTree -Window $window
-        $result.Navigated | Should Be $true
-        $result.FileRowSelected | Should Be $true
+        $result.Navigated | Should -Be $true
+        $result.FileRowSelected | Should -Be $true
 
         $tree = Get-SapwoodMainWindowNamedElement -Window $window -Name 'FolderTree'
-        Get-SapwoodTreeItemFolderIndex -Item $tree.SelectedItem | Should Be 1
-        $ctx.SelectedFolderIndex | Should Be 1
-        $tree.Items[0].IsExpanded | Should Be $true
+        Get-SapwoodTreeItemFolderIndex -Item $tree.SelectedItem | Should -Be 1
+        $ctx.SelectedFolderIndex | Should -Be 1
+        $tree.Items[0].IsExpanded | Should -Be $true
 
         $details = Get-SapwoodMainWindowNamedElement -Window $window -Name 'FolderDetailsGrid'
-        $details.SelectedItem.Name | Should Be 'big.bin'
-        $details.SelectedItem.FileIndex | Should Be 0
+        $details.SelectedItem.Name | Should -Be 'big.bin'
+        $details.SelectedItem.FileIndex | Should -Be 0
     }
 
     It 'leaves the tree selection unchanged when the path is not in the scan' {
@@ -60,7 +62,7 @@ Describe 'Show in tree' {
         $root = $tree.Items[0]
         $root.IsSelected = $true
         $ctx = Get-SapwoodWindowUiScanContext -Window $window
-        $ctx.SelectedFolderIndex | Should Be 0
+        $ctx.SelectedFolderIndex | Should -Be 0
 
         $filesGrid = Get-SapwoodMainWindowNamedElement -Window $window -Name 'FilesGrid'
         $unresolved = @{ Path = 'D:\outside\missing.bin' }
@@ -70,15 +72,15 @@ Describe 'Show in tree' {
         Update-SapwoodPathActionButtons -Window $window
 
         $showButton = Get-SapwoodMainWindowNamedElement -Window $window -Name 'ShowInTreeButton'
-        $showButton.IsEnabled | Should Be $false
+        $showButton.IsEnabled | Should -Be $false
 
         $result = Invoke-SapwoodUiHandleShowInTree -Window $window
-        $result.Navigated | Should Be $false
-        $result.StatusMessage | Should Be $script:SapwoodStatusPathNotInScanResults
-        Get-SapwoodTreeItemFolderIndex -Item $tree.SelectedItem | Should Be 0
-        $ctx.SelectedFolderIndex | Should Be 0
+        $result.Navigated | Should -Be $false
+        $result.StatusMessage | Should -Be $script:SapwoodStatusPathNotInScanResults
+        Get-SapwoodTreeItemFolderIndex -Item $tree.SelectedItem | Should -Be 0
+        $ctx.SelectedFolderIndex | Should -Be 0
 
         $status = Get-SapwoodMainWindowNamedElement -Window $window -Name 'StatusTextBlock'
-        $status.Text | Should Be $script:SapwoodStatusPathNotInScanResults
+        $status.Text | Should -Be $script:SapwoodStatusPathNotInScanResults
     }
 }

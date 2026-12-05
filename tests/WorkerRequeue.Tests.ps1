@@ -1,8 +1,10 @@
-$repoRoot = Split-Path -Parent $PSScriptRoot
-$fixturesRoot = Join-Path $PSScriptRoot 'fixtures'
+BeforeAll {
+    $repoRoot = Split-Path -Parent $PSScriptRoot
+    $fixturesRoot = Join-Path $PSScriptRoot 'fixtures'
 
-. (Join-Path $repoRoot 'Sapwood.ps1')
-. (Join-Path $fixturesRoot 'Common-WorkerRequeueHelpers.ps1')
+    . (Join-Path $repoRoot 'Sapwood.ps1')
+    . (Join-Path $fixturesRoot 'Common-WorkerRequeueHelpers.ps1')
+}
 
 Describe 'worker folder requeue batches' {
     $fixture = $null
@@ -60,7 +62,7 @@ Describe 'worker folder requeue batches' {
                 }
             }
 
-            $sawOpenChildDuringEnumerate | Should Be $true
+            $sawOpenChildDuringEnumerate | Should -Be $true
             Wait-SapwoodScanWorker -Session $session -TimeoutMilliseconds 15000
             $session = $null
         }
@@ -107,7 +109,7 @@ Describe 'worker folder requeue batches' {
                 }
             }
 
-            $childFolderIndex | Should BeGreaterThan 0
+            $childFolderIndex | Should -BeGreaterThan 0
             $sawParentAndChildTogether = $false
             foreach ($batch in $batches) {
                 if ($null -eq $batch.FolderIndexUpdates) {
@@ -121,7 +123,7 @@ Describe 'worker folder requeue batches' {
                 }
             }
 
-            $sawParentAndChildTogether | Should Be $true
+            $sawParentAndChildTogether | Should -Be $true
         }
         finally {
             if ($null -ne $session) {

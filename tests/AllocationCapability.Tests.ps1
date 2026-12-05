@@ -1,19 +1,21 @@
-$repoRoot = Split-Path -Parent $PSScriptRoot
-. (Join-Path $repoRoot 'Sapwood.ps1')
+BeforeAll {
+    $repoRoot = Split-Path -Parent $PSScriptRoot
+    . (Join-Path $repoRoot 'Sapwood.ps1')
+}
 
 Describe 'Get-AllocationCapability' {
     It 'reports Unavailable when the M0 gate flag is false' {
         $script:SapwoodAllocationCapability = $false
         $cap = Get-AllocationCapability
-        $cap.Status | Should Be $script:SapwoodAllocationCapabilityStatus_Unavailable
-        $cap.IsAvailable | Should Be $false
+        $cap.Status | Should -Be $script:SapwoodAllocationCapabilityStatus_Unavailable
+        $cap.IsAvailable | Should -Be $false
     }
 
     It 'reports Available when the gate flag is true' {
         $script:SapwoodAllocationCapability = $true
         $cap = Get-AllocationCapability
-        $cap.Status | Should Be $script:SapwoodAllocationCapabilityStatus_Available
-        $cap.IsAvailable | Should Be $true
+        $cap.Status | Should -Be $script:SapwoodAllocationCapabilityStatus_Available
+        $cap.IsAvailable | Should -Be $true
         $script:SapwoodAllocationCapability = $false
     }
 }
@@ -30,7 +32,7 @@ Describe 'Unavailable capability path' {
         $null = AddFile -Model $model -Name 'a.bin' -ParentFolderIndex $folder `
             -LogicalBytes 100L -AllocatedBytes 64L -UtcTicks $ticks -Flags 0
 
-        Get-SapwoodFileAllocatedBytes -Model $model -FileIndex 0 | Should Be $null
+        Get-SapwoodFileAllocatedBytes -Model $model -FileIndex 0 | Should -Be $null
     }
 
     It 'does not emit AllocationUnavailable issues per file when capability is globally absent' {
@@ -43,8 +45,8 @@ Describe 'Unavailable capability path' {
                 -ProviderReportedFailure
         }
 
-        $store.CategoryCounts[$script:SapwoodIssueCategory_AllocationUnavailable] | Should Be 0
-        Get-SapwoodIssueTotalCount -Store $store | Should Be 0
+        $store.CategoryCounts[$script:SapwoodIssueCategory_AllocationUnavailable] | Should -Be 0
+        Get-SapwoodIssueTotalCount -Store $store | Should -Be 0
     }
 
     It 'leaves scan summary allocation fields empty while exposing global Unavailable status' {
@@ -56,10 +58,10 @@ Describe 'Unavailable capability path' {
         $summary = New-SapwoodScanSummaryDto
         $null = Update-SapwoodScanSummaryAllocation -Summary $summary -Model $model
 
-        $summary.AllocationCapabilityStatus | Should Be $script:SapwoodAllocationCapabilityStatus_Unavailable
-        $summary.KnownAllocatedFileCount | Should Be 0
-        $summary.KnownAllocatedBytesTotal | Should Be 0L
-        $summary.IsAllocatedBytesTotalPartial | Should Be $false
+        $summary.AllocationCapabilityStatus | Should -Be $script:SapwoodAllocationCapabilityStatus_Unavailable
+        $summary.KnownAllocatedFileCount | Should -Be 0
+        $summary.KnownAllocatedBytesTotal | Should -Be 0L
+        $summary.IsAllocatedBytesTotalPartial | Should -Be $false
     }
 }
 
@@ -99,11 +101,11 @@ Describe 'Available capability with test provider stub' {
         $unknownIndex = AddFileWithResolvedAllocation -Model $model -Name 'unknown.bin' `
             -ParentFolderIndex $folder -LogicalBytes 200L -UtcTicks $ticks -Flags 0
 
-        Get-SapwoodFileAllocatedBytes -Model $model -FileIndex $knownIndex | Should Be 64L
-        Get-SapwoodFileAllocatedBytes -Model $model -FileIndex $unknownIndex | Should Be $null
-        $model.FileLogicalBytes[$unknownIndex] | Should Be 200L
-        $model.FileAllocatedBytes[$unknownIndex] | Should Be $script:SapwoodAllocatedBytesUnknown
-        ($model.FileAllocatedBytes[$unknownIndex] -eq $model.FileLogicalBytes[$unknownIndex]) | Should Be $false
+        Get-SapwoodFileAllocatedBytes -Model $model -FileIndex $knownIndex | Should -Be 64L
+        Get-SapwoodFileAllocatedBytes -Model $model -FileIndex $unknownIndex | Should -Be $null
+        $model.FileLogicalBytes[$unknownIndex] | Should -Be 200L
+        $model.FileAllocatedBytes[$unknownIndex] | Should -Be $script:SapwoodAllocatedBytesUnknown
+        ($model.FileAllocatedBytes[$unknownIndex] -eq $model.FileLogicalBytes[$unknownIndex]) | Should -Be $false
     }
 
     It 'sums only known allocated bytes with coverage counts in the scan summary DTO' {
@@ -119,14 +121,14 @@ Describe 'Available capability with test provider stub' {
         $summary = New-SapwoodScanSummaryDto
         $null = Update-SapwoodScanSummaryAllocation -Summary $summary -Model $model
 
-        $summary.KnownAllocatedFileCount | Should Be 1
-        $summary.TotalFileCount | Should Be 2
-        $summary.KnownAllocatedBytesTotal | Should Be 64L
-        $summary.IsAllocatedBytesTotalPartial | Should Be $true
+        $summary.KnownAllocatedFileCount | Should -Be 1
+        $summary.TotalFileCount | Should -Be 2
+        $summary.KnownAllocatedBytesTotal | Should -Be 64L
+        $summary.IsAllocatedBytesTotalPartial | Should -Be $true
         $folderTotals = Get-SapwoodFolderOwnAllocatedTotals -Model $model -FolderIndex $folder
-        $folderTotals.KnownAllocatedFileCount | Should Be 1
-        $folderTotals.TotalFileCount | Should Be 2
-        $folderTotals.KnownAllocatedBytesTotal | Should Be 64L
-        $folderTotals.IsAllocatedTotalPartial | Should Be $true
+        $folderTotals.KnownAllocatedFileCount | Should -Be 1
+        $folderTotals.TotalFileCount | Should -Be 2
+        $folderTotals.KnownAllocatedBytesTotal | Should -Be 64L
+        $folderTotals.IsAllocatedTotalPartial | Should -Be $true
     }
 }

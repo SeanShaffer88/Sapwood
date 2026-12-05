@@ -1,13 +1,15 @@
-$repoRoot = Split-Path -Parent $PSScriptRoot
-. (Join-Path $repoRoot 'Sapwood.ps1')
+BeforeAll {
+    $repoRoot = Split-Path -Parent $PSScriptRoot
+    . (Join-Path $repoRoot 'Sapwood.ps1')
 
-Invoke-SapwoodPreflight -TestOverride @{
-    SkipStaCheck = $true
+    Invoke-SapwoodPreflight -TestOverride @{
+        SkipStaCheck = $true
+    }
+
+    $setupScript = Join-Path $PSScriptRoot 'fixtures/enumeration/Setup-EnumerationFixtures.ps1'
+    $fixtureInfo = & $setupScript
+    $secretPath = Join-Path $fixtureInfo.DeniedDir 'secret.txt'
 }
-
-$setupScript = Join-Path $PSScriptRoot 'fixtures/enumeration/Setup-EnumerationFixtures.ps1'
-$fixtureInfo = & $setupScript
-$secretPath = Join-Path $fixtureInfo.DeniedDir 'secret.txt'
 
 Describe 'New-SapwoodDiagnosticsDumpText' {
     It 'includes scan identity and root age bucket totals without scanned paths' {
@@ -26,15 +28,15 @@ Describe 'New-SapwoodDiagnosticsDumpText' {
         $ctx.UiExtensionRollupTruncated = $true
 
         $dump = New-SapwoodDiagnosticsDumpText -Window $window
-        $dump | Should Match ([regex]::Escape('Scan identity: TEST\diagnostics-user'))
-        $dump | Should Match 'Root subtree age bucket totals'
-        $dump | Should Match '< 30d:'
-        $dump | Should Match 'Extension rollup truncated: True'
-        $dump | Should Match 'Files per second:'
-        $dump | Should Match 'Find results capped:'
-        $dump | Should Match 'Top Folders results capped:'
-        $dump | Should Not Match '\\\\secret'
-        $dump | Should Not Match '\\projects\\'
+        $dump | Should -Match ([regex]::Escape('Scan identity: TEST\diagnostics-user'))
+        $dump | Should -Match 'Root subtree age bucket totals'
+        $dump | Should -Match '< 30d:'
+        $dump | Should -Match 'Extension rollup truncated: True'
+        $dump | Should -Match 'Files per second:'
+        $dump | Should -Match 'Find results capped:'
+        $dump | Should -Match 'Top Folders results capped:'
+        $dump | Should -Not -Match '\\\\secret'
+        $dump | Should -Not -Match '\\projects\\'
     }
 
     It 'includes PowerShell version and allocation capability without scan paths when idle' {
@@ -49,13 +51,13 @@ Describe 'New-SapwoodDiagnosticsDumpText' {
             Write-SapwoodDiagnosticsDumpToPath -Path $dumpPath -Window $window
             $content = [System.IO.File]::ReadAllText($dumpPath)
 
-            $content | Should Match 'PowerShell version:'
+            $content | Should -Match 'PowerShell version:'
             $cap = Get-AllocationCapability
-            $content | Should Match ([regex]::Escape($cap.Status))
-            $content | Should Match 'Allocation capability status:'
-            $content | Should Match 'Scan state: Idle'
-            $content | Should Not Match ([regex]::Escape($secretPath))
-            $content | Should Not Match ([regex]::Escape($fixtureInfo.DeniedDir))
+            $content | Should -Match ([regex]::Escape($cap.Status))
+            $content | Should -Match 'Allocation capability status:'
+            $content | Should -Match 'Scan state: Idle'
+            $content | Should -Not -Match ([regex]::Escape($secretPath))
+            $content | Should -Not -Match ([regex]::Escape($fixtureInfo.DeniedDir))
         }
         finally {
             if (Test-Path -LiteralPath $tempDir) {
@@ -76,12 +78,12 @@ Describe 'Invoke-SapwoodUiHandleSaveDiagnosticsDump' {
                 DiagnosticsDumpPath = $dumpPath
             }
 
-            $result.Exported | Should Be $true
-            $result.Path | Should Be $dumpPath
-            Test-Path -LiteralPath $dumpPath | Should Be $true
+            $result.Exported | Should -Be $true
+            $result.Path | Should -Be $dumpPath
+            Test-Path -LiteralPath $dumpPath | Should -Be $true
             $content = [System.IO.File]::ReadAllText($dumpPath)
-            $content | Should Match 'Environment / preflight'
-            $content | Should Match 'Memory'
+            $content | Should -Match 'Environment / preflight'
+            $content | Should -Match 'Memory'
         }
         finally {
             if (Test-Path -LiteralPath $tempDir) {

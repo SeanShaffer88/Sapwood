@@ -1,8 +1,10 @@
-$repoRoot = Split-Path -Parent $PSScriptRoot
-$fixturesRoot = Join-Path $PSScriptRoot 'fixtures'
+BeforeAll {
+    $repoRoot = Split-Path -Parent $PSScriptRoot
+    $fixturesRoot = Join-Path $PSScriptRoot 'fixtures'
 
-. (Join-Path $repoRoot 'Sapwood.ps1')
-. (Join-Path $fixturesRoot 'Common-FixtureHelpers.ps1')
+    . (Join-Path $repoRoot 'Sapwood.ps1')
+    . (Join-Path $fixturesRoot 'Common-FixtureHelpers.ps1')
+}
 
 Describe 'Resolve-SapwoodPathToFolderIndex' {
     It 'resolves the scan root path to folder index 0' {
@@ -13,9 +15,9 @@ Describe 'Resolve-SapwoodPathToFolderIndex' {
         $result = Invoke-SapwoodHeadlessScan -RootPath $scanRoot
         $resolved = Resolve-SapwoodPathToFolderIndex -ModelLists $result.Model -AbsolutePath $scanRoot
 
-        $resolved.Success | Should Be $true
-        $resolved.FolderIndex | Should Be 0
-        $resolved.FileIndex | Should Be -1
+        $resolved.Success | Should -Be $true
+        $resolved.FolderIndex | Should -Be 0
+        $resolved.FileIndex | Should -Be -1
     }
 
     It 'resolves a nested file path to its parent folder index and file index' {
@@ -33,15 +35,15 @@ Describe 'Resolve-SapwoodPathToFolderIndex' {
             }
         }
 
-        $expectedFileIndex | Should BeGreaterThan -1
+        $expectedFileIndex | Should -BeGreaterThan -1
         $expectedFolderIndex = [int]$result.Model.FileParentFolderIndices[$expectedFileIndex]
 
         $resolved = Resolve-SapwoodPathToFolderIndex -ModelLists $result.Model -AbsolutePath $nestedFilePath
 
-        $resolved.Success | Should Be $true
-        $resolved.FolderIndex | Should Be $expectedFolderIndex
-        $resolved.FileIndex | Should Be $expectedFileIndex
-        Get-FilePath -Model $result.Model -FileIndex $resolved.FileIndex | Should Be $nestedFilePath
+        $resolved.Success | Should -Be $true
+        $resolved.FolderIndex | Should -Be $expectedFolderIndex
+        $resolved.FileIndex | Should -Be $expectedFileIndex
+        Get-FilePath -Model $result.Model -FileIndex $resolved.FileIndex | Should -Be $nestedFilePath
     }
 
     It 'fails when the absolute path is outside the scanned tree' {
@@ -54,7 +56,7 @@ Describe 'Resolve-SapwoodPathToFolderIndex' {
 
         $resolved = Resolve-SapwoodPathToFolderIndex -ModelLists $result.Model -AbsolutePath $outsidePath
 
-        $resolved.Success | Should Be $false
+        $resolved.Success | Should -Be $false
     }
 
     It 'resolves an access-denied folder path that is in the model' {
@@ -70,15 +72,15 @@ Describe 'Resolve-SapwoodPathToFolderIndex' {
             }
         }
 
-        $deniedFolderIndex | Should BeGreaterThan -1
+        $deniedFolderIndex | Should -BeGreaterThan -1
 
         $resolved = Resolve-SapwoodPathToFolderIndex `
             -ModelLists $result.Model `
             -AbsolutePath $fixtureInfo.DeniedDir
 
-        $resolved.Success | Should Be $true
-        $resolved.FolderIndex | Should Be $deniedFolderIndex
-        $resolved.FileIndex | Should Be -1
+        $resolved.Success | Should -Be $true
+        $resolved.FolderIndex | Should -Be $deniedFolderIndex
+        $resolved.FileIndex | Should -Be -1
     }
 
     It 'fails for a file inside an access-denied folder that was never ingested' {
@@ -90,6 +92,6 @@ Describe 'Resolve-SapwoodPathToFolderIndex' {
 
         $resolved = Resolve-SapwoodPathToFolderIndex -ModelLists $result.Model -AbsolutePath $secretPath
 
-        $resolved.Success | Should Be $false
+        $resolved.Success | Should -Be $false
     }
 }

@@ -1,78 +1,80 @@
-$repoRoot = Split-Path -Parent $PSScriptRoot
-$fixturesRoot = Join-Path $PSScriptRoot 'fixtures'
+BeforeAll {
+    $repoRoot = Split-Path -Parent $PSScriptRoot
+    $fixturesRoot = Join-Path $PSScriptRoot 'fixtures'
 
-. (Join-Path $repoRoot 'Sapwood.ps1')
-. (Join-Path $fixturesRoot 'Common-FixtureHelpers.ps1')
+    . (Join-Path $repoRoot 'Sapwood.ps1')
+    . (Join-Path $fixturesRoot 'Common-FixtureHelpers.ps1')
 
-function Get-SapwoodFixturePackagePath {
-    param(
-        [Parameter(Mandatory)]
-        [string] $PackageName
-    )
+    function Get-SapwoodFixturePackagePath {
+        param(
+            [Parameter(Mandatory)]
+            [string] $PackageName
+        )
 
-    return (Join-Path $fixturesRoot $PackageName)
-}
-
-function Initialize-SapwoodM1FixturePackage {
-    param(
-        [Parameter(Mandatory)]
-        [string] $PackageName,
-
-        [Parameter(Mandatory)]
-        [string] $SetupScriptName
-    )
-
-    $setupScript = Join-Path (Get-SapwoodFixturePackagePath -PackageName $PackageName) $SetupScriptName
-    if (-not (Test-Path -LiteralPath $setupScript)) {
-        throw "Missing setup script: $setupScript"
+        return (Join-Path $fixturesRoot $PackageName)
     }
 
-    return & $setupScript
-}
+    function Initialize-SapwoodM1FixturePackage {
+        param(
+            [Parameter(Mandatory)]
+            [string] $PackageName,
 
-function Get-SapwoodExpectedLogicalManifestFromPackage {
-    param(
-        [Parameter(Mandatory)]
-        [string] $PackageName
-    )
+            [Parameter(Mandatory)]
+            [string] $SetupScriptName
+        )
 
-    $manifestPath = Join-Path (Get-SapwoodFixturePackagePath -PackageName $PackageName) 'expected-logical.json'
-    if (-not (Test-Path -LiteralPath $manifestPath)) {
-        throw "Missing manifest: $manifestPath"
+        $setupScript = Join-Path (Get-SapwoodFixturePackagePath -PackageName $PackageName) $SetupScriptName
+        if (-not (Test-Path -LiteralPath $setupScript)) {
+            throw "Missing setup script: $setupScript"
+        }
+
+        return & $setupScript
     }
 
-    return Get-Content -LiteralPath $manifestPath -Raw -Encoding UTF8 | ConvertFrom-Json
-}
+    function Get-SapwoodExpectedLogicalManifestFromPackage {
+        param(
+            [Parameter(Mandatory)]
+            [string] $PackageName
+        )
 
-function Assert-SapwoodHeadlessScanMatchesManifest {
-    param(
-        [Parameter(Mandatory)]
-        $Manifest,
+        $manifestPath = Join-Path (Get-SapwoodFixturePackagePath -PackageName $PackageName) 'expected-logical.json'
+        if (-not (Test-Path -LiteralPath $manifestPath)) {
+            throw "Missing manifest: $manifestPath"
+        }
 
-        [Parameter(Mandatory)]
-        $ScanResult,
+        return Get-Content -LiteralPath $manifestPath -Raw -Encoding UTF8 | ConvertFrom-Json
+    }
 
-        [Parameter()]
-        [byte] $ExpectedScanState = $script:SapwoodScanState_Completed
-    )
+    function Assert-SapwoodHeadlessScanMatchesManifest {
+        param(
+            [Parameter(Mandatory)]
+            $Manifest,
 
-    $ScanResult.ScanState | Should Be $ExpectedScanState
-    $ScanResult.Model | Should Not Be $null
+            [Parameter(Mandatory)]
+            $ScanResult,
 
-    [long] $expectedLogical = [long]$Manifest.logicalTotal
-    [int] $expectedFiles = [int]$Manifest.fileCount
+            [Parameter()]
+            [byte] $ExpectedScanState = $script:SapwoodScanState_Completed
+        )
 
-    [long] $rootLogical = [long]$ScanResult.Model.FolderSubtreeLogicalBytes[$script:SapwoodCompactRootFolderIndex]
-    [int] $rootFiles = [int]$ScanResult.Model.FolderSubtreeFileCounts[$script:SapwoodCompactRootFolderIndex]
+        $ScanResult.ScanState | Should -Be $ExpectedScanState
+        $ScanResult.Model | Should -Not -Be $null
 
-    $rootLogical.GetType().FullName | Should Be 'System.Int64'
-    $rootLogical | Should Be $expectedLogical
-    $rootFiles | Should Be $expectedFiles
-    (GetFileCount -Model $ScanResult.Model) | Should Be $expectedFiles
+        [long] $expectedLogical = [long]$Manifest.logicalTotal
+        [int] $expectedFiles = [int]$Manifest.fileCount
 
-    $summary = New-SapwoodHeadlessScanResultSummary -ScanResult $ScanResult -ScanGuid ([guid]::NewGuid().ToString())
-    [long]$summary.LogicalTotal | Should Be $expectedLogical
-    [int]$summary.FileCount | Should Be $expectedFiles
+        [long] $rootLogical = [long]$ScanResult.Model.FolderSubtreeLogicalBytes[$script:SapwoodCompactRootFolderIndex]
+        [int] $rootFiles = [int]$ScanResult.Model.FolderSubtreeFileCounts[$script:SapwoodCompactRootFolderIndex]
+
+        $rootLogical.GetType().FullName | Should -Be 'System.Int64'
+        $rootLogical | Should -Be $expectedLogical
+        $rootFiles | Should -Be $expectedFiles
+        (GetFileCount -Model $ScanResult.Model) | Should -Be $expectedFiles
+
+        $summary = New-SapwoodHeadlessScanResultSummary -ScanResult $ScanResult -ScanGuid ([guid]::NewGuid().ToString())
+        [long]$summary.LogicalTotal | Should -Be $expectedLogical
+        [int]$summary.FileCount | Should -Be $expectedFiles
+    }
 }
 
 Describe 'Invoke-SapwoodHeadlessScan M1 fixture manifests' {
@@ -84,7 +86,7 @@ Describe 'Invoke-SapwoodHeadlessScan M1 fixture manifests' {
 
         $packagePath = Get-SapwoodFixturePackagePath -PackageName 'standard-tree'
         $scanRoot = Resolve-SapwoodHeadlessRootPath -RootPath $packagePath
-        $scanRoot | Should Be $info.TreeRoot
+        $scanRoot | Should -Be $info.TreeRoot
 
         $result = Invoke-SapwoodHeadlessScan -RootPath $scanRoot
         Assert-SapwoodHeadlessScanMatchesManifest -Manifest $manifest -ScanResult $result
@@ -103,9 +105,9 @@ Describe 'Invoke-SapwoodHeadlessScan M1 fixture manifests' {
         Assert-SapwoodHeadlessScanMatchesManifest -Manifest $manifest -ScanResult $result
 
         $fileNames = [string[]]$result.Model.FileNames.ToArray()
-        ($fileNames -contains 'hidden.dat') | Should Be $true
-        ($fileNames -contains 'inside.sys') | Should Be $true
-        ($fileNames -contains 'leaf.bin') | Should Be $true
+        ($fileNames -contains 'hidden.dat') | Should -Be $true
+        ($fileNames -contains 'inside.sys') | Should -Be $true
+        ($fileNames -contains 'leaf.bin') | Should -Be $true
     }
 
     It 'reparse-cases skip junction traversal and match counted manifest totals' {
@@ -122,11 +124,11 @@ Describe 'Invoke-SapwoodHeadlessScan M1 fixture manifests' {
             -ExpectedScanState $script:SapwoodScanState_CompletedWithIssues
 
         $fileNames = [string[]]$result.Model.FileNames.ToArray()
-        ($fileNames -contains 'alpha.bin') | Should Be $true
-        ($fileNames -contains 'marker.txt') | Should Be $false
+        ($fileNames -contains 'alpha.bin') | Should -Be $true
+        ($fileNames -contains 'marker.txt') | Should -Be $false
 
         $reparseSkipped = $result.IssueStore.CategoryCounts[$script:SapwoodIssueCategory_ReparseSkipped]
-        $reparseSkipped | Should BeGreaterThan 0
+        $reparseSkipped | Should -BeGreaterThan 0
     }
 }
 
@@ -146,24 +148,24 @@ Describe 'Invoke-SapwoodHeadlessScan enumeration access policy' {
             $expectedLogical += [long](Get-Item -LiteralPath $path -Force).Length
         }
 
-        $expectedLogical | Should BeGreaterThan 0
+        $expectedLogical | Should -BeGreaterThan 0
 
         $result = Invoke-SapwoodHeadlessScan -RootPath $fixtureInfo.TreeRoot
 
-        $result.ScanState | Should Be $script:SapwoodScanState_CompletedWithIssues
-        [long]$result.Model.FolderSubtreeLogicalBytes[0] | Should Be $expectedLogical
-        (GetFileCount -Model $result.Model) | Should BeGreaterThan 0
+        $result.ScanState | Should -Be $script:SapwoodScanState_CompletedWithIssues
+        [long]$result.Model.FolderSubtreeLogicalBytes[0] | Should -Be $expectedLogical
+        (GetFileCount -Model $result.Model) | Should -BeGreaterThan 0
 
         $deniedCount = $result.IssueStore.CategoryCounts[$script:SapwoodIssueCategory_AccessDenied]
         $enumFailedCount = $result.IssueStore.CategoryCounts[$script:SapwoodIssueCategory_EnumerationFailed]
-        ($deniedCount + $enumFailedCount) | Should BeGreaterThan 0
-        (Get-SapwoodIssueTotalCount -Store $result.IssueStore) | Should BeGreaterThan 0
+        ($deniedCount + $enumFailedCount) | Should -BeGreaterThan 0
+        (Get-SapwoodIssueTotalCount -Store $result.IssueStore) | Should -BeGreaterThan 0
 
         $fileNames = [string[]]$result.Model.FileNames.ToArray()
-        ($fileNames -contains 'secret.txt') | Should Be $false
-        ($fileNames -contains 'visible.txt') | Should Be $true
-        ($fileNames -contains 'hidden.dat') | Should Be $true
-        ($fileNames -contains 'nested.txt') | Should Be $true
+        ($fileNames -contains 'secret.txt') | Should -Be $false
+        ($fileNames -contains 'visible.txt') | Should -Be $true
+        ($fileNames -contains 'hidden.dat') | Should -Be $true
+        ($fileNames -contains 'nested.txt') | Should -Be $true
     }
 }
 
@@ -181,7 +183,7 @@ Describe 'Invoke-SapwoodHeadlessScan large generated tree' -Tag 'Slow' {
 
         $manifest = Get-Content -LiteralPath $info.ManifestPath -Raw -Encoding UTF8 | ConvertFrom-Json
         $scanRoot = Resolve-SapwoodHeadlessRootPath -RootPath $outputDir
-        $scanRoot | Should Be $info.TreeRoot
+        $scanRoot | Should -Be $info.TreeRoot
 
         $result = Invoke-SapwoodHeadlessScan -RootPath $scanRoot
         Assert-SapwoodHeadlessScanMatchesManifest -Manifest $manifest -ScanResult $result

@@ -496,3 +496,61 @@ Recommendation: **B**, because A trades a broken suite for an unmaintained frame
 ### Net state of the CI work
 
 Green and verified on machines: `Repository integrity (Linux)`, `Rust edition (ubuntu-latest)`, `Rust edition (windows-latest)`, `Parse every PowerShell file` over all 86 suites plus `Sapwood.ps1`, and `PSScriptAnalyzer` at Error severity (0 findings against `Sapwood.ps1`, with a 440-finding non-blocking baseline). Red for one reason only, F16, which predates this branch and which this branch is the first thing ever to detect. The Rust remediation (F3, F4, F5), the fixture guard (F8), the encoding fixes (F11, F12) and the integrity gate (72 checks) are all confirmed by execution; the Pester suites (F1's purpose) are not, and cannot be until F16 is decided.
+
+---
+
+## 15. F16 resolved: the pilot passed, and all 86 suites are migrated to Pester 5
+
+### The pilot
+
+Three suites were migrated first, one per failure mode, and CI ran them separately from the full suite so their verdict was unambiguous:
+
+| Suite | What it proved | Result |
+| --- | --- | --- |
+| `Constants.Tests.ps1` | A file-level `BeforeAll` and an `It` block share one script scope, so dot-sourcing `Sapwood.ps1` inside `BeforeAll` still lands the product script's `$script:` variables where the tests read them | **9 passed, 0 failed** |
+| `EnumerateSliceStarts.Tests.ps1` | File-level variables moved into `BeforeAll` are visible to a nested `Describe`-level `BeforeAll` that runs second — the exact case that produced `Cannot bind argument to parameter 'Path' because it is null` at line 12 | **3 passed, 0 failed** |
+| `Aggregation.Tests.ps1` | Helper functions defined inside `BeforeAll`, over a 73-line header, are visible to `It` blocks | **5 passed, 0 failed** |
+
+`3 of 3 migrated suites pass`. The same three suites also disappeared from the pytest bridge failures, which reach Pester through a different path — each bridge spawns its own `pwsh -NoProfile -Command` with its own pinned `Import-Module` — so the result was confirmed twice by two independent mechanisms.
+
+The first of those was the load-bearing question. If dot-sourcing inside `BeforeAll` had *not* shared script scope with the `It` blocks, the product script's `$script:` constants would have been unreadable and no amount of migration would have worked; the project would have been forced onto Pester 4.
+
+### The full migration
+
+All 86 suites now open with a file-level `BeforeAll` holding what used to be the file-level header, and all **1,653** assertions use the dashed `Should -Be` form (the count is unchanged, so no assertion was lost or duplicated). Verified statically after the rewrite: no legacy `Should` anywhere, no BOM, no CR, no tabs, no trailing whitespace, every file ends with a newline, braces balanced in all 86, and all 10 here-string terminators still at column 0.
+
+Two details that a naive scripted rewrite would have got wrong:
+
+- **Here-strings.** 9 suites carry worker-script or XAML payloads in the header as literal here-strings (77 lines). Indenting those would have changed the string values, and indenting the closing `'@` would have been a syntax error, because PowerShell requires the terminator at column 0. The rewrite tracks here-string state and indents only the lines outside one.
+- **Equivalence, not plausibility.** For every file the rewrite de-indents the new `BeforeAll` body and asserts it reproduces the original header byte for byte. That is what makes an unvalidatable-here change worth making: the transformation is proven to be a move, not an edit.
+
+### The one suite that needed hand-migration
+
+`Compliance.Static.Tests.ps1` is the only suite that reads header data during **Discovery** rather than Run: it built five `It` blocks from a `foreach` over `$script:SapwoodForbiddenPatternCases`. Wrapping that array in `BeforeAll` would have moved the data to Run phase, the `foreach` would have iterated nothing, and the five tests would have silently ceased to exist — a suite reporting zero tests and therefore *passing*.
+
+The old form had a second, subtler defect that the migration would have preserved. Pester 5 does not carry a Discovery-phase loop variable into Run, so inside the `It` body `$case.Pattern` would have been null, and `Should -Not -Match $null` passes against any input. The five security assertions — no `Add-Type -TypeDefinition`, no `Invoke-WebRequest`, no `Start-Process`, no `Import-Module`, no `NativeLibrary` — would have become five guaranteed greens testing nothing. That is the failure mode this audit exists to catch, and it was one mechanical rewrite away.
+
+It now uses Pester 5's `-ForEach`, which takes the cases at Discovery and delivers each one to the `It` body as `$Label` and `$Pattern`:
+
+```powershell
+It 'does not contain <Label>' -ForEach $script:SapwoodForbiddenPatternCases {
+    $script:ProductionScriptText | Should -Not -Match $Pattern
+}
+```
+
+The array therefore stays at file level on purpose, while `$repoRoot`, `$scriptPath`, the allowed-assembly list and both helper functions moved into `BeforeAll`, because those are read only at Run. `test_discovery_phase_data_stays_at_file_level` pins that split.
+
+### Guarding against the silent-empty-suite failure
+
+Because a suite that discovers zero tests reports as a pass, the CI Pester step now fails if `$result.TotalCount` is below **388** — the static count of `It` blocks across `tests/*.Tests.ps1`. `-ForEach` can only multiply the runtime total, so it can never legitimately fall below the static count. `test_ci_enforces_a_floor_on_discovered_tests` recomputes that count from the suites and fails if the workflow's floor drifts from it, so the number cannot go stale silently. The pilot step, whose comment said to delete it once every suite was migrated, is deleted.
+
+### Still unverified
+
+The pilot's 3 suites and 17 tests are verified by execution on `windows-latest`. **The other 83 suites are not** — `pwsh` is absent in this sandbox, so the bulk migration is proven only by the static equivalence checks above and by the pilot having validated the identical transformation on three representative files. Four suites are also expected to fail for reasons unrelated to Pester semantics, and if they do it is information rather than regression:
+
+- `Signing.Tests.ps1` calls `New-SelfSignedCertificate`, which needs a certificate store a hosted runner may not provide.
+- `RepeatScan.Memory.Tests.ps1` asserts on `WorkingSet64` growth, which is noisy on shared runners.
+- `CancelThroughput.Tests.ps1` asserts a 5-second wall-clock budget.
+- `M2.UiSmoke.Tests.ps1` launches `pwsh.exe -STA` and drives WPF, which needs an interactive desktop.
+
+The next CI run reports the real state of the suite for the first time in this repository's history.

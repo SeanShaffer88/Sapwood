@@ -1,35 +1,37 @@
-$repoRoot = Split-Path -Parent $PSScriptRoot
-. (Join-Path $repoRoot 'Sapwood.ps1')
+BeforeAll {
+    $repoRoot = Split-Path -Parent $PSScriptRoot
+    . (Join-Path $repoRoot 'Sapwood.ps1')
 
-Invoke-SapwoodPreflight -TestOverride @{
-    SkipStaCheck = $true
-}
-
-function Get-SapwoodExplorerArgumentList {
-    param(
-        [System.Diagnostics.ProcessStartInfo] $ProcessStartInfo
-    )
-
-    $collected = @()
-    foreach ($entry in $ProcessStartInfo.ArgumentList) {
-        $collected += [string]$entry
+    Invoke-SapwoodPreflight -TestOverride @{
+        SkipStaCheck = $true
     }
 
-    return $collected
-}
+    function Get-SapwoodExplorerArgumentList {
+        param(
+            [System.Diagnostics.ProcessStartInfo] $ProcessStartInfo
+        )
 
-function New-GridNavigationTestModel {
-    $model = New-SapwoodCompactModel -RootFolderName 'C:\ScanRoot'
-    $denied = AddFolder -Model $model -Name 'denied' -ParentIndex 0
-    $null = AddFile -Model $model -Name 'target.bin' -ParentFolderIndex 0 `
-        -LogicalBytes ([long]900) -AllocatedBytes $script:SapwoodAllocatedBytesUnknown `
-        -UtcTicks ([long]1) -Flags ([byte]0)
-    $model.FolderSubtreeLogicalBytes[0] = [long]900
-    $model.FolderSubtreeLogicalBytes[$denied] = [long]0
-    $model.FolderChildFolderStartIndices[0] = $denied
-    $model.FolderChildFolderCounts[0] = 1
-    $model.FolderOwnFileStartIndices[0] = 0
-    return $model
+        $collected = @()
+        foreach ($entry in $ProcessStartInfo.ArgumentList) {
+            $collected += [string]$entry
+        }
+
+        return $collected
+    }
+
+    function New-GridNavigationTestModel {
+        $model = New-SapwoodCompactModel -RootFolderName 'C:\ScanRoot'
+        $denied = AddFolder -Model $model -Name 'denied' -ParentIndex 0
+        $null = AddFile -Model $model -Name 'target.bin' -ParentFolderIndex 0 `
+            -LogicalBytes ([long]900) -AllocatedBytes $script:SapwoodAllocatedBytesUnknown `
+            -UtcTicks ([long]1) -Flags ([byte]0)
+        $model.FolderSubtreeLogicalBytes[0] = [long]900
+        $model.FolderSubtreeLogicalBytes[$denied] = [long]0
+        $model.FolderChildFolderStartIndices[0] = $denied
+        $model.FolderChildFolderCounts[0] = 1
+        $model.FolderOwnFileStartIndices[0] = 0
+        return $model
+    }
 }
 
 Describe 'Folder Details grid navigation' {
@@ -54,11 +56,11 @@ Describe 'Folder Details grid navigation' {
             }
         }
 
-        $result.Handled | Should Be $true
-        $result.Action | Should Be 'SelectInTree'
-        $script:SelectFolderInTreeCalls.Count | Should Be 1
-        $script:SelectFolderInTreeCalls[0].FolderIndex | Should Be 1
-        $script:SelectFolderInTreeCalls[0].FileIndex | Should Be -1
+        $result.Handled | Should -Be $true
+        $result.Action | Should -Be 'SelectInTree'
+        $script:SelectFolderInTreeCalls.Count | Should -Be 1
+        $script:SelectFolderInTreeCalls[0].FolderIndex | Should -Be 1
+        $script:SelectFolderInTreeCalls[0].FileIndex | Should -Be -1
     }
 
     It 'invokes Explorer reveal for a file row activate with expected ArgumentList' {
@@ -79,11 +81,11 @@ Describe 'Folder Details grid navigation' {
             ProcessStartCallback     = { param($Psi) $script:CapturedProcessStartInfo = $Psi }
         }
 
-        $result.Handled | Should Be $true
-        $result.Action | Should Be 'OpenInExplorer'
-        $result.OpenResult.Invoked | Should Be $true
-        $result.OpenResult.Result.Success | Should Be $true
-        Get-SapwoodExplorerArgumentList -ProcessStartInfo $script:CapturedProcessStartInfo | Should Be @('/select,', $expectedPath)
+        $result.Handled | Should -Be $true
+        $result.Action | Should -Be 'OpenInExplorer'
+        $result.OpenResult.Invoked | Should -Be $true
+        $result.OpenResult.Result.Success | Should -Be $true
+        Get-SapwoodExplorerArgumentList -ProcessStartInfo $script:CapturedProcessStartInfo | Should -Be @('/select,', $expectedPath)
     }
 }
 
@@ -135,14 +137,14 @@ Describe 'Largest Files grid navigation' {
             }
         }
 
-        $result.Handled | Should Be $true
-        $result.Action | Should Be 'OpenInExplorer'
-        $result.OpenResult.Invoked | Should Be $true
-        $result.OpenResult.Result.Success | Should Be $true
-        Get-SapwoodExplorerArgumentList -ProcessStartInfo $script:CapturedProcessStartInfo | Should Be @('/select,', $expectedPath)
-        $script:SelectFolderInTreeCalls.Count | Should Be 0
-        Get-SapwoodTreeItemFolderIndex -Item $tree.SelectedItem | Should Be $treeFolderBefore
-        (Get-SapwoodWindowUiScanContext -Window $window).SelectedFolderIndex | Should Be $ctxFolderBefore
+        $result.Handled | Should -Be $true
+        $result.Action | Should -Be 'OpenInExplorer'
+        $result.OpenResult.Invoked | Should -Be $true
+        $result.OpenResult.Result.Success | Should -Be $true
+        Get-SapwoodExplorerArgumentList -ProcessStartInfo $script:CapturedProcessStartInfo | Should -Be @('/select,', $expectedPath)
+        $script:SelectFolderInTreeCalls.Count | Should -Be 0
+        Get-SapwoodTreeItemFolderIndex -Item $tree.SelectedItem | Should -Be $treeFolderBefore
+        (Get-SapwoodWindowUiScanContext -Window $window).SelectedFolderIndex | Should -Be $ctxFolderBefore
     }
 }
 
@@ -164,14 +166,14 @@ Describe 'Issues grid navigation' {
         $issuesGrid.SelectedItem = $issueRow
 
         $result = Invoke-SapwoodUiHandleIssuesGridActivate -Window $window
-        $result.Handled | Should Be $true
-        $result.Navigated | Should Be $true
-        $result.FolderIndex | Should Be 1
+        $result.Handled | Should -Be $true
+        $result.Navigated | Should -Be $true
+        $result.FolderIndex | Should -Be 1
 
         $tree = Get-SapwoodMainWindowNamedElement -Window $window -Name 'FolderTree'
-        Get-SapwoodTreeItemFolderIndex -Item $tree.SelectedItem | Should Be 1
+        Get-SapwoodTreeItemFolderIndex -Item $tree.SelectedItem | Should -Be 1
         $ctx = Get-SapwoodWindowUiScanContext -Window $window
-        $ctx.SelectedFolderIndex | Should Be 1
-        $tree.Items[0].IsExpanded | Should Be $true
+        $ctx.SelectedFolderIndex | Should -Be 1
+        $tree.Items[0].IsExpanded | Should -Be $true
     }
 }

@@ -173,9 +173,22 @@ jobs:
           $config.TestResult.OutputPath = 'testResults/pester.xml'
           $config.TestResult.OutputFormat = 'JUnitXml'
           $result = Invoke-Pester -Configuration $config
-          Write-Output ("Pester: {0} passed, {1} failed, {2} skipped; {3} failed block(s), {4} failed container(s)." -f `
-              $result.PassedCount, $result.FailedCount, $result.SkippedCount, `
+          Write-Output ("Pester: {0} total, {1} passed, {2} failed, {3} skipped; {4} failed block(s), {5} failed container(s)." -f `
+              $result.TotalCount, $result.PassedCount, $result.FailedCount, $result.SkippedCount, `
               @($result.FailedBlocks).Count, @($result.FailedContainers).Count)
+          Write-Output ("::notice title=Pester totals::{0} tests discovered, {1} passed, {2} failed" -f `
+              $result.TotalCount, $result.PassedCount, $result.FailedCount)
+
+          # A suite that discovers zero tests reports as a pass, which is the worst
+          # failure mode of the F16 migration: file-level data that feeds a
+          # Discovery-phase foreach must stay at file level, and getting that wrong
+          # silently empties the suite instead of failing it. 388 is the static
+          # count of It blocks across tests/*.Tests.ps1; -ForEach can only raise the
+          # runtime total, never lower it. tools/check_repo.py keeps the floor honest.
+          if ($result.TotalCount -lt 388) {
+              Write-Output ("::error title=Pester discovered too few tests::{0} of an expected 388+. A suite is probably discovering zero tests -- check that its Discovery-phase data is still at file level." -f $result.TotalCount)
+              exit 1
+          }
           "failed=$($result.FailedCount)" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
           if ($result.FailedCount -gt 0 -or @($result.FailedContainers).Count -gt 0) { exit 1 }
 
@@ -183,56 +196,6 @@ jobs:
         if: always()
         shell: pwsh
         run: python tools/report_failures.py --junit testResults/pester.xml --limit 6 --summary
-
-      # AUDIT.md finding F16: all 86 suites are written for Pester 4 semantics
-      # and fail under Pester 5 and 6, because file-level code runs during
-      # Discovery only. Three suites are migrated here as a pilot -- one per
-      # failure mode -- and run separately from the full suite so their result is
-      # unambiguous evidence instead of one more name among 83 failures. Delete
-      # this step once every suite is migrated.
-      - name: Pester 5 migration pilot (3 of 86 suites)
-        id: pilot
-        if: always()
-        continue-on-error: true
-        shell: pwsh
-        run: |
-          Import-Module Pester -MinimumVersion 5.0.0 -MaximumVersion 5.99.99
-          $suites = @(
-              'tests/Constants.Tests.ps1',
-              'tests/EnumerateSliceStarts.Tests.ps1',
-              'tests/Aggregation.Tests.ps1'
-          )
-          $failedSuites = 0
-          foreach ($suite in $suites) {
-              $leaf = Split-Path -Leaf $suite
-              $config = New-PesterConfiguration
-              $config.Run.Path = $suite
-              $config.Run.PassThru = $true
-              $config.Output.Verbosity = 'None'
-              $result = Invoke-Pester -Configuration $config
-              $detail = ("{0}: {1} passed, {2} failed, {3} skipped" -f `
-                  $leaf, $result.PassedCount, $result.FailedCount, $result.SkippedCount)
-              Write-Output $detail
-              if ($result.FailedCount -gt 0 -or $result.PassedCount -eq 0) {
-                  $failedSuites++
-                  $first = @($result.Failed)[0]
-                  if ($first) {
-                      $reason = ($first.ErrorRecord | Out-String).Trim()
-                  } else {
-                      $reason = 'no tests ran under Pester 5'
-                  }
-                  # Annotation messages must stay on one line and must not start
-                  # a new workflow command.
-                  $reason = ($reason -replace "\s+", " ") -replace "::", ":" -replace "%", "%25"
-                  if ($reason.Length -gt 280) { $reason = $reason.Substring(0, 280) }
-                  Write-Output ("::error title=Pilot suite failed: {0}::{1}" -f $leaf, $reason)
-              } else {
-                  Write-Output ("::notice title=Pilot suite passed: {0}::{1}" -f $leaf, $detail)
-              }
-          }
-          Write-Output ("::notice title=Pester 5 migration pilot::{0} of {1} migrated suites pass" -f `
-              ($suites.Count - $failedSuites), $suites.Count)
-          if ($failedSuites -gt 0) { exit 1 }
 
       - name: Install Python test dependencies
         if: always()
@@ -306,7 +269,6 @@ jobs:
           if ('${{ steps.pester.outcome }}' -ne 'success') { $failed += 'Pester' }
           if ('${{ steps.pytest.outcome }}' -ne 'success') { $failed += 'pytest' }
           if ('${{ steps.analyzer.outcome }}' -ne 'success') { $failed += 'PSScriptAnalyzer' }
-          if ('${{ steps.pilot.outcome }}' -ne 'success') { $failed += 'Pester 5 migration pilot' }
           if ($failed.Count -gt 0) {
               throw ('Gate(s) failed: ' + ($failed -join ', ') + '. See the annotations above for messages.')
           }

@@ -1,20 +1,22 @@
-$repoRoot = Split-Path -Parent $PSScriptRoot
-. (Join-Path $repoRoot 'Sapwood.ps1')
+BeforeAll {
+    $repoRoot = Split-Path -Parent $PSScriptRoot
+    . (Join-Path $repoRoot 'Sapwood.ps1')
 
-Invoke-SapwoodPreflight -TestOverride @{
-    SkipStaCheck = $true
-}
+    Invoke-SapwoodPreflight -TestOverride @{
+        SkipStaCheck = $true
+    }
 
-function New-FilesPerSecondRateTestWindow {
-    $window = New-SapwoodMainWindow
-    $ctx = Get-SapwoodWindowUiScanContext -Window $window
-    $ctx.UiModelLists = Copy-SapwoodCompactModelLists
-    $ctx.WorkerModelLists = Copy-SapwoodCompactModelLists
-    $ctx.ResultQueue = New-SapwoodScanResultQueue -BoundedCapacity 32 -MaxQueuedEntries 10000 -MaxQueuedPayloadBytes 16777216
-    $null = Invoke-SapwoodUiTransitionScanState `
-        -Window $window `
-        -Event $script:SapwoodScanStateEvent_ScanStarted
-    return $window
+    function New-FilesPerSecondRateTestWindow {
+        $window = New-SapwoodMainWindow
+        $ctx = Get-SapwoodWindowUiScanContext -Window $window
+        $ctx.UiModelLists = Copy-SapwoodCompactModelLists
+        $ctx.WorkerModelLists = Copy-SapwoodCompactModelLists
+        $ctx.ResultQueue = New-SapwoodScanResultQueue -BoundedCapacity 32 -MaxQueuedEntries 10000 -MaxQueuedPayloadBytes 16777216
+        $null = Invoke-SapwoodUiTransitionScanState `
+            -Window $window `
+            -Event $script:SapwoodScanStateEvent_ScanStarted
+        return $window
+    }
 }
 
 Describe 'Summary files per second from worker clock' {
@@ -35,7 +37,7 @@ Describe 'Summary files per second from worker clock' {
         $null = Invoke-SapwoodUiDrainQueueTick -Window $window
         $model = Get-SapwoodSummaryPanelModel -Window $window
 
-        $model.FilesPerSecond | Should Be '—'
+        $model.FilesPerSecond | Should -Be '—'
     }
 
     It 'freezes elapsed and files/s after terminal finish ticks across two drain ticks' {
@@ -65,14 +67,14 @@ Describe 'Summary files per second from worker clock' {
         $null = Invoke-SapwoodUiDrainQueueTick -Window $window
         $first = Get-SapwoodSummaryPanelModel -Window $window
 
-        $first.Elapsed | Should Be '00:00:05'
-        $first.FilesPerSecond | Should Be '100'
+        $first.Elapsed | Should -Be '00:00:05'
+        $first.FilesPerSecond | Should -Be '100'
 
         $null = Invoke-SapwoodUiDrainQueueTick -Window $window
         $second = Get-SapwoodSummaryPanelModel -Window $window
 
-        $second.Elapsed | Should Be $first.Elapsed
-        $second.FilesPerSecond | Should Be $first.FilesPerSecond
+        $second.Elapsed | Should -Be $first.Elapsed
+        $second.FilesPerSecond | Should -Be $first.FilesPerSecond
     }
 
     It 'labels files/s provisional while scanning after one second elapsed' {
@@ -92,6 +94,6 @@ Describe 'Summary files per second from worker clock' {
         $null = Invoke-SapwoodUiDrainQueueTick -Window $window
         $model = Get-SapwoodSummaryPanelModel -Window $window
 
-        $model.FilesPerSecond | Should Match ' \(provisional\)$'
+        $model.FilesPerSecond | Should -Match ' \(provisional\)$'
     }
 }

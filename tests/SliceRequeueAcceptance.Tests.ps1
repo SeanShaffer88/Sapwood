@@ -1,78 +1,79 @@
-$repoRoot = Split-Path -Parent $PSScriptRoot
-$fixturesRoot = Join-Path $PSScriptRoot 'fixtures'
+BeforeAll {
+    $repoRoot = Split-Path -Parent $PSScriptRoot
+    $fixturesRoot = Join-Path $PSScriptRoot 'fixtures'
 
-. (Join-Path $repoRoot 'Sapwood.ps1')
-. (Join-Path $fixturesRoot 'Common-FixtureHelpers.ps1')
-. (Join-Path $fixturesRoot 'Common-SliceInvariantHelpers.ps1')
-. (Join-Path $fixturesRoot 'Common-WorkerRequeueHelpers.ps1')
+    . (Join-Path $repoRoot 'Sapwood.ps1')
+    . (Join-Path $fixturesRoot 'Common-FixtureHelpers.ps1')
+    . (Join-Path $fixturesRoot 'Common-SliceInvariantHelpers.ps1')
+    . (Join-Path $fixturesRoot 'Common-WorkerRequeueHelpers.ps1')
 
-Invoke-SapwoodPreflight -TestOverride @{
-    SkipStaCheck = $true
-}
-
-class SapwoodAcceptanceIndexedListProbe {
-    [object] $Inner
-    [int] $ReadCount
-
-    SapwoodAcceptanceIndexedListProbe([object] $inner) {
-        $this.Inner = $inner
-        $this.ReadCount = 0
+    Invoke-SapwoodPreflight -TestOverride @{
+        SkipStaCheck = $true
     }
 
-    [int] get_Count() {
-        return $this.Inner.Count
-    }
+    class SapwoodAcceptanceIndexedListProbe {
+        [object] $Inner
+        [int] $ReadCount
 
-    [object] get_Item([int] $index) {
-        $this.ReadCount++
-        return $this.Inner[$index]
-    }
-}
+        SapwoodAcceptanceIndexedListProbe([object] $inner) {
+            $this.Inner = $inner
+            $this.ReadCount = 0
+        }
 
-function Get-SapwoodFolderIndexByName {
-    param(
-        $ModelLists,
-        [string] $Name
-    )
+        [int] get_Count() {
+            return $this.Inner.Count
+        }
 
-    for ($i = 0; $i -lt $ModelLists.FolderNames.Count; $i++) {
-        if ([string]$ModelLists.FolderNames[$i] -eq $Name) {
-            return $i
+        [object] get_Item([int] $index) {
+            $this.ReadCount++
+            return $this.Inner[$index]
         }
     }
 
-    return -1
-}
+    function Get-SapwoodFolderIndexByName {
+        param(
+            $ModelLists,
+            [string] $Name
+        )
 
-function New-SapwoodCancelMidDirectoryRunspaceWorker {
-    param(
-        [Parameter(Mandatory)]
-        [string] $RepoRoot,
+        for ($i = 0; $i -lt $ModelLists.FolderNames.Count; $i++) {
+            if ([string]$ModelLists.FolderNames[$i] -eq $Name) {
+                return $i
+            }
+        }
 
-        [Parameter(Mandatory)]
-        [string] $TreeRoot,
+        return -1
+    }
 
-        [Parameter(Mandatory)]
-        [System.Threading.CancellationToken] $CancellationToken,
+    function New-SapwoodCancelMidDirectoryRunspaceWorker {
+        param(
+            [Parameter(Mandatory)]
+            [string] $RepoRoot,
 
-        [Parameter(Mandatory)]
-        [System.Threading.ManualResetEventSlim] $ReachedTriggerEvent,
+            [Parameter(Mandatory)]
+            [string] $TreeRoot,
 
-        [Parameter(Mandatory)]
-        [System.Threading.ManualResetEventSlim] $CancelIssuedEvent,
+            [Parameter(Mandatory)]
+            [System.Threading.CancellationToken] $CancellationToken,
 
-        [Parameter(Mandatory)]
-        [int] $TriggerEntry
-    )
+            [Parameter(Mandatory)]
+            [System.Threading.ManualResetEventSlim] $ReachedTriggerEvent,
 
-    $runspace = [runspacefactory]::CreateRunspace()
-    $runspace.ApartmentState = [System.Threading.ApartmentState]::MTA
-    $runspace.ThreadOptions = [System.Management.Automation.Runspaces.PSThreadOptions]::UseNewThread
-    $runspace.Open()
+            [Parameter(Mandatory)]
+            [System.Threading.ManualResetEventSlim] $CancelIssuedEvent,
 
-    # Handshake: at TriggerEntry the worker signals the test and pauses until the test has issued
-    # the cancel, so the request lands while a-big is still enumerating regardless of scan speed.
-    $workerScript = @'
+            [Parameter(Mandatory)]
+            [int] $TriggerEntry
+        )
+
+        $runspace = [runspacefactory]::CreateRunspace()
+        $runspace.ApartmentState = [System.Threading.ApartmentState]::MTA
+        $runspace.ThreadOptions = [System.Management.Automation.Runspaces.PSThreadOptions]::UseNewThread
+        $runspace.Open()
+
+        # Handshake: at TriggerEntry the worker signals the test and pauses until the test has issued
+        # the cancel, so the request lands while a-big is still enumerating regardless of scan speed.
+        $workerScript = @'
 param($RepoRoot, $TreeRoot, $CancellationToken, $ReachedTriggerEvent, $CancelIssuedEvent, $TriggerEntry)
 . (Join-Path $RepoRoot 'Sapwood.ps1')
 $onEntryProcessed = {
@@ -85,43 +86,44 @@ $onEntryProcessed = {
 Invoke-SapwoodHeadlessScan -RootPath $TreeRoot -CancellationToken $CancellationToken -OnEntryProcessed $onEntryProcessed
 '@
 
-    $powershell = [powershell]::Create()
-    $powershell.Runspace = $runspace
-    $null = $powershell.AddScript($workerScript)
-    $null = $powershell.AddArgument($RepoRoot)
-    $null = $powershell.AddArgument($TreeRoot)
-    $null = $powershell.AddArgument($CancellationToken)
-    $null = $powershell.AddArgument($ReachedTriggerEvent)
-    $null = $powershell.AddArgument($CancelIssuedEvent)
-    $null = $powershell.AddArgument($TriggerEntry)
+        $powershell = [powershell]::Create()
+        $powershell.Runspace = $runspace
+        $null = $powershell.AddScript($workerScript)
+        $null = $powershell.AddArgument($RepoRoot)
+        $null = $powershell.AddArgument($TreeRoot)
+        $null = $powershell.AddArgument($CancellationToken)
+        $null = $powershell.AddArgument($ReachedTriggerEvent)
+        $null = $powershell.AddArgument($CancelIssuedEvent)
+        $null = $powershell.AddArgument($TriggerEntry)
 
-    $handle = $powershell.BeginInvoke()
-    return [pscustomobject]@{
-        Runspace   = $runspace
-        PowerShell = $powershell
-        Handle     = $handle
-    }
-}
-
-function Complete-SapwoodCancelMidDirectoryRunspaceWorker {
-    param(
-        [Parameter(Mandatory)]
-        $Worker,
-
-        [Parameter(Mandatory)]
-        [int] $TimeoutMilliseconds
-    )
-
-    $finished = $Worker.Handle.AsyncWaitHandle.WaitOne($TimeoutMilliseconds)
-    if (-not $finished) {
-        $Worker.PowerShell.Stop()
-        throw "Headless scan worker did not exit within $TimeoutMilliseconds ms."
+        $handle = $powershell.BeginInvoke()
+        return [pscustomobject]@{
+            Runspace   = $runspace
+            PowerShell = $powershell
+            Handle     = $handle
+        }
     }
 
-    $output = @($Worker.PowerShell.EndInvoke($Worker.Handle))
-    $Worker.PowerShell.Dispose()
-    $Worker.Runspace.Dispose()
-    return $output
+    function Complete-SapwoodCancelMidDirectoryRunspaceWorker {
+        param(
+            [Parameter(Mandatory)]
+            $Worker,
+
+            [Parameter(Mandatory)]
+            [int] $TimeoutMilliseconds
+        )
+
+        $finished = $Worker.Handle.AsyncWaitHandle.WaitOne($TimeoutMilliseconds)
+        if (-not $finished) {
+            $Worker.PowerShell.Stop()
+            throw "Headless scan worker did not exit within $TimeoutMilliseconds ms."
+        }
+
+        $output = @($Worker.PowerShell.EndInvoke($Worker.Handle))
+        $Worker.PowerShell.Dispose()
+        $Worker.Runspace.Dispose()
+        return $output
+    }
 }
 
 Describe 'PRD section 15 slices and requeue acceptance' {
@@ -141,17 +143,17 @@ Describe 'PRD section 15 slices and requeue acceptance' {
             $childIndex = Get-SapwoodFolderIndexByName -ModelLists $model -Name $fixture.ChildDirName
             $grandchildIndex = Get-SapwoodFolderIndexByName -ModelLists $model -Name $fixture.GrandchildName
 
-            $childIndex | Should BeGreaterThan 0
-            $grandchildIndex | Should BeGreaterThan 0
-            [int]$model.FolderParentIndices[$childIndex] | Should Be $parentIndex
-            [int]$model.FolderParentIndices[$grandchildIndex] | Should Be $childIndex
+            $childIndex | Should -BeGreaterThan 0
+            $grandchildIndex | Should -BeGreaterThan 0
+            [int]$model.FolderParentIndices[$childIndex] | Should -Be $parentIndex
+            [int]$model.FolderParentIndices[$grandchildIndex] | Should -Be $childIndex
 
-            [int]$model.FolderOwnFileCounts[$parentIndex] | Should Be 2
-            [int]$model.FolderChildFolderCounts[$parentIndex] | Should Be 1
-            [int]$model.FolderOwnFileCounts[$childIndex] | Should Be 1
-            [int]$model.FolderChildFolderCounts[$childIndex] | Should Be 1
-            [int]$model.FolderOwnFileCounts[$grandchildIndex] | Should Be 0
-            [int]$model.FolderChildFolderCounts[$grandchildIndex] | Should Be 0
+            [int]$model.FolderOwnFileCounts[$parentIndex] | Should -Be 2
+            [int]$model.FolderChildFolderCounts[$parentIndex] | Should -Be 1
+            [int]$model.FolderOwnFileCounts[$childIndex] | Should -Be 1
+            [int]$model.FolderChildFolderCounts[$childIndex] | Should -Be 1
+            [int]$model.FolderOwnFileCounts[$grandchildIndex] | Should -Be 0
+            [int]$model.FolderChildFolderCounts[$grandchildIndex] | Should -Be 0
         }
         finally {
             Remove-SapwoodInterleavedSliceFixture -RootPath $fixture.RootPath
@@ -173,8 +175,8 @@ Describe 'PRD section 15 slices and requeue acceptance' {
         $model.FolderChildFolderStartIndices[$emptyChild] = $model.FolderNames.Count
         $model.FolderChildFolderCounts[$emptyChild] = 0
 
-        [int]$model.FolderOwnFileCounts[$emptyChild] | Should Be 0
-        [int]$model.FolderChildFolderCounts[$emptyChild] | Should Be 0
+        [int]$model.FolderOwnFileCounts[$emptyChild] | Should -Be 0
+        [int]$model.FolderChildFolderCounts[$emptyChild] | Should -Be 0
 
         $lists = Copy-SapwoodCompactModelLists -Source $model
         $fileParentProbe = [SapwoodAcceptanceIndexedListProbe]::new($lists.FileParentFolderIndices)
@@ -183,9 +185,9 @@ Describe 'PRD section 15 slices and requeue acceptance' {
         $lists.FolderParentIndices = $folderParentProbe
 
         $rows = Get-SapwoodFolderDetailsGridRows -ModelLists $lists -SelectedFolderIndex $emptyChild
-        $rows.Count | Should Be 0
-        $fileParentProbe.ReadCount | Should BeLessThan 5
-        $folderParentProbe.ReadCount | Should BeLessThan 5
+        $rows.Count | Should -Be 0
+        $fileParentProbe.ReadCount | Should -BeLessThan 5
+        $folderParentProbe.ReadCount | Should -BeLessThan 5
     }
 
     It 'cancel mid-directory keeps partial slices aligned with records and closed siblings still satisfy invariants' {
@@ -204,8 +206,8 @@ Describe 'PRD section 15 slices and requeue acceptance' {
                 -ReachedTriggerEvent $reachedTrigger -CancelIssuedEvent $cancelIssued -TriggerEntry $triggerEntry
 
             $stopwatch = [System.Diagnostics.Stopwatch]::StartNew()
-            $reachedTrigger.Wait($maxWallMs) | Should Be $true
-            $worker.Handle.IsCompleted | Should Be $false
+            $reachedTrigger.Wait($maxWallMs) | Should -Be $true
+            $worker.Handle.IsCompleted | Should -Be $false
 
             $cts.Cancel()
             $cancelIssued.Set()
@@ -214,22 +216,22 @@ Describe 'PRD section 15 slices and requeue acceptance' {
             $stopwatch.Stop()
 
             $result = $scanOutput | Select-Object -Last 1
-            $result.ScanState | Should Be $script:SapwoodScanState_CancelledPartial
-            $result.EntriesProcessed | Should BeGreaterThan 0
-            $result.EntriesProcessed | Should BeLessThan ($fixture.BigChildFileCount + 2)
+            $result.ScanState | Should -Be $script:SapwoodScanState_CancelledPartial
+            $result.EntriesProcessed | Should -BeGreaterThan 0
+            $result.EntriesProcessed | Should -BeLessThan ($fixture.BigChildFileCount + 2)
 
             $model = $result.Model
             Assert-SapwoodReaderRangesMatchContiguousSlices -ScanModel $model
 
             $siblingIndex = Get-SapwoodFolderIndexByName -ModelLists $model -Name $fixture.SiblingFolderName
-            $siblingIndex | Should BeGreaterThan 0
-            [int]$model.FolderOwnFileCounts[$siblingIndex] | Should Be 1
-            [int]$model.FolderChildFolderCounts[$siblingIndex] | Should Be 0
+            $siblingIndex | Should -BeGreaterThan 0
+            [int]$model.FolderOwnFileCounts[$siblingIndex] | Should -Be 1
+            [int]$model.FolderChildFolderCounts[$siblingIndex] | Should -Be 0
 
             $bigIndex = Get-SapwoodFolderIndexByName -ModelLists $model -Name $fixture.BigChildFolderName
-            $bigIndex | Should BeGreaterThan 0
-            [int]$model.FolderOwnFileCounts[$bigIndex] | Should BeGreaterThan 0
-            [int]$model.FolderOwnFileCounts[$bigIndex] | Should BeLessThan $fixture.BigChildFileCount
+            $bigIndex | Should -BeGreaterThan 0
+            [int]$model.FolderOwnFileCounts[$bigIndex] | Should -BeGreaterThan 0
+            [int]$model.FolderOwnFileCounts[$bigIndex] | Should -BeLessThan $fixture.BigChildFileCount
         }
         finally {
             $cancelIssued.Set()
@@ -260,8 +262,8 @@ Describe 'PRD section 15 slices and requeue acceptance' {
         $ui.FileFlagsBytes.RemoveAt(1)
 
         $range = Get-SapwoodOwnFileRange -ModelLists $ui -FolderIndex 0
-        [int]$range[0] | Should Be 0
-        [int]$range[1] | Should Be 1
+        [int]$range[0] | Should -Be 0
+        [int]$range[1] | Should -Be 1
     }
 
     It 'Get-SapwoodImmediateChildFolderIndices matches legacy fixture order and does not use Sort-Object' {
@@ -273,7 +275,7 @@ Describe 'PRD section 15 slices and requeue acceptance' {
 
         $childText = Get-SapwoodScriptFunctionText -FunctionName 'Get-SapwoodImmediateChildFolderIndices' `
             -ScriptText $script:ProductionScriptText
-        $childText | Should Not Match '(?i)\bSort-Object\b'
+        $childText | Should -Not -Match '(?i)\bSort-Object\b'
 
         for ($parentIndex = 0; $parentIndex -lt $lists.FolderNames.Count; $parentIndex++) {
             $childRange = Get-SapwoodChildFolderRange -ModelLists $lists -FolderIndex $parentIndex
@@ -303,7 +305,7 @@ Describe 'PRD section 15 slices and requeue acceptance' {
             $sorted = $expected.ToArray()
             [System.Array]::Sort($sorted, $comparison)
             $actual = @(Get-SapwoodImmediateChildFolderIndices -ModelLists $lists -ParentIndex $parentIndex)
-            $actual | Should Be $sorted
+            $actual | Should -Be $sorted
         }
     }
 }
@@ -359,7 +361,7 @@ Describe 'PRD section 15 worker requeue batch acceptance' {
                 }
             }
 
-            $sawOpenChildDuringEnumerate | Should Be $true
+            $sawOpenChildDuringEnumerate | Should -Be $true
             Wait-SapwoodScanWorker -Session $session -TimeoutMilliseconds 15000
             $session = $null
         }
@@ -399,7 +401,7 @@ Describe 'PRD section 15 worker requeue batch acceptance' {
             $session = $null
 
             $childFolderIndex = Get-SapwoodFolderIndexByName -ModelLists $modelLists -Name $fixture.ChildFolderName
-            $childFolderIndex | Should BeGreaterThan 0
+            $childFolderIndex | Should -BeGreaterThan 0
 
             $sawParentAndChildTogether = $false
             foreach ($batch in $batches) {
@@ -414,7 +416,7 @@ Describe 'PRD section 15 worker requeue batch acceptance' {
                 }
             }
 
-            $sawParentAndChildTogether | Should Be $true
+            $sawParentAndChildTogether | Should -Be $true
         }
         finally {
             if ($null -ne $session) {

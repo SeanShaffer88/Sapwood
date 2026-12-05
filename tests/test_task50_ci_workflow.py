@@ -149,88 +149,84 @@ def _suite_paths() -> list[Path]:
     return sorted((ROOT / "tests").glob("*.Tests.ps1"))
 
 
-# AUDIT.md finding F16: the suites are written for Pester 4 semantics, so they
-# fail under Pester 5 and 6. These three are the migration pilot -- one per
-# failure mode -- chosen to prove the scripted migration before it touches all
-# 86. Track the set here so the gates encode the decision, not the interim.
-PILOT_MIGRATED = {
-    "Constants.Tests.ps1",            # reads $script: variables from the dot-sourced product script
-    "EnumerateSliceStarts.Tests.ps1", # file-level variables read inside a nested BeforeAll
-    "Aggregation.Tests.ps1",          # helper functions defined at file level
-}
+LEGACY_SHOULD = re.compile(
+    r"\bShould\s+(?:Not\s+)?(?:Be|Match|Throw|BeExactly|BeTrue|BeFalse|"
+    r"BeNullOrEmpty|Exist|BeGreaterThan|BeLessThan|Contain)\b"
+)
+DASHED_SHOULD = re.compile(r"\bShould\s+-\w+")
+IT_BLOCK = re.compile(r"^\s*It\s+['\"]", re.M)
+# The floor the CI Pester step enforces, so a suite that discovers zero tests
+# cannot report as a pass.
+FLOOR = re.compile(r"\$result\.TotalCount -lt (\d+)")
 
 
 def _suite_paths() -> list[Path]:
     return sorted((ROOT / "tests").glob("*.Tests.ps1"))
 
 
-def test_pilot_suites_are_migrated_to_pester_5_conventions():
-    """Each pilot suite wraps its file-level header in BeforeAll and dashes Should.
+def test_every_suite_is_migrated_to_pester_5_conventions():
+    """AUDIT.md finding F16: all 86 suites now keep their setup inside BeforeAll.
 
-    Under Pester 5, file-level code runs during Discovery only, so dot-sourced
-    functions are undefined and file-level variables are null during Run. Moving
-    the header into a file-level BeforeAll is the fix the Pester migration guide
-    prescribes; the dashed form is required because Pester 6 removed the legacy
-    one.
-    """
-    for name in sorted(PILOT_MIGRATED):
-        path = ROOT / "tests" / name
-        text = path.read_text(encoding="utf-8")
-        assert text.startswith("BeforeAll {"), f"{name} must open with a file-level BeforeAll"
-        assert ". (Join-Path $repoRoot 'Sapwood.ps1')" in text, f"{name} lost its dot-source"
-        assert not DASHLESS_SHOULD.search(text), f"{name} still uses legacy dash-less Should"
-        assert DASHED_SHOULD.search(text), f"{name} has no dashed Should assertions"
-
-
-def test_the_unmigrated_suites_still_use_legacy_syntax():
-    """Migration tracker: fails when the pilot grows or a file is half-migrated.
-
-    A half-migrated suite -- dashed assertions but a file-level header -- fails
-    under both Pester majors, which is worse than not migrating it at all.
+    Pester 5 runs file-level code during Discovery only, so dot-sourced functions
+    are undefined and file-level locals are null during Run. Every suite opens
+    with a file-level BeforeAll holding its header, except where data is needed
+    at Discovery time -- see the Compliance.Static case below.
     """
     suites = _suite_paths()
-    assert len(suites) == 86, "suite count changed; re-check the F16 rationale"
-
-    unmigrated = [path for path in suites if path.name not in PILOT_MIGRATED]
-    assert len(unmigrated) == 86 - len(PILOT_MIGRATED)
-    for path in unmigrated:
+    assert len(suites) == 86, "suite count changed; re-check the F16 migration"
+    for path in suites:
         text = path.read_text(encoding="utf-8")
-        assert DASHLESS_SHOULD.search(text), f"{path.name} was migrated but is not in PILOT_MIGRATED"
-        assert not DASHED_SHOULD.search(text), (
-            f"{path.name} mixes dashed and legacy Should: finish the migration or revert it"
-        )
-        assert not text.startswith("BeforeAll {"), (
-            f"{path.name} wraps its header in BeforeAll but still uses legacy Should"
-        )
+        assert "BeforeAll {" in text, f"{path.name} has no BeforeAll"
+        assert not LEGACY_SHOULD.search(text), f"{path.name} still uses legacy dash-less Should"
+        assert DASHED_SHOULD.search(text), f"{path.name} has no dashed Should assertions"
 
 
-def test_the_ci_pilot_step_runs_exactly_the_migrated_suites():
-    """The pilot step and PILOT_MIGRATED must not drift apart.
+def test_no_suite_dot_sources_the_product_script_at_file_level():
+    """The dot-source must live in BeforeAll or the functions vanish during Run."""
+    for path in _suite_paths():
+        for line in path.read_text(encoding="utf-8").splitlines():
+            if re.match(r"^\s*\.\s*\(Join-Path \$repoRoot 'Sapwood\.ps1'\)", line):
+                assert line.startswith("    "), (
+                    f"{path.name} dot-sources Sapwood.ps1 at file level: "
+                    "Pester 5 would define those functions during Discovery only"
+                )
 
-    The step exists so the migrated suites' result is readable on its own
-    instead of being one name among 83 failures; if a suite is migrated but
-    missing from the step, the pilot proves nothing about it.
+
+def test_discovery_phase_data_stays_at_file_level():
+    """Only one suite needs data during Discovery, and it must not move.
+
+    `Compliance.Static.Tests.ps1` builds five It blocks from
+    `$script:SapwoodForbiddenPatternCases`. Under Pester 5 the old
+    `foreach ($case in ...)` form would leave `$case` null during Run, and
+    `Should -Not -Match $null` passes vacuously -- a silent false green. It now
+    uses `-ForEach`, which needs the data at file level, not in BeforeAll.
     """
-    job = _job(_workflow(), "windows")
-    steps = {str(step.get("name", "")): step for step in job["steps"]}
-    names = [name for name in steps if "migration pilot" in name]
-    assert names, f"no pilot step; steps are {sorted(steps)}"
-    step = steps[names[0]]
-    assert step.get("id") == "pilot", "the arbiter reads steps.pilot.outcome"
-    assert str(step.get("continue-on-error")) in ("True", "true"), (
-        "the pilot must not abort the job before the other gates report"
+    path = ROOT / "tests" / "Compliance.Static.Tests.ps1"
+    text = path.read_text(encoding="utf-8")
+    assert re.search(r"^\$script:SapwoodForbiddenPatternCases = @\(", text, re.M), (
+        "the -ForEach data moved out of file level, so the five generated tests vanish"
     )
+    assert "-ForEach $script:SapwoodForbiddenPatternCases" in text
+    assert "foreach ($case in" not in text, "the Discovery-phase foreach must stay replaced"
 
-    run = str(step.get("run", ""))
-    for suite in sorted(PILOT_MIGRATED):
-        assert f"tests/{suite}" in run, f"pilot step does not run {suite}"
-    assert "Import-Module Pester -MinimumVersion 5.0.0 -MaximumVersion 5.99.99" in run
-    # Its verdict has to survive the log-only view, so it annotates both ways.
-    assert "::notice title=Pester 5 migration pilot::" in run
-    assert "::error title=Pilot suite failed:" in run
 
-    arbiter = [s for s in job["steps"] if "Fail the job if any gate failed" in str(s.get("name", ""))]
-    assert arbiter and "steps.pilot.outcome" in str(arbiter[0].get("run", ""))
+def test_ci_enforces_a_floor_on_discovered_tests():
+    """A suite that discovers zero tests passes silently; the floor catches it.
+
+    The floor is the static It-block count across the suites. -ForEach can only
+    multiply tests, so the runtime total can never legitimately fall below it.
+    """
+    text = _step_text(_job(_workflow(), "windows"))
+    match = FLOOR.search(text)
+    assert match, "the Pester step no longer guards against zero-test discovery"
+    floor = int(match.group(1))
+
+    static_its = sum(len(IT_BLOCK.findall(path.read_text(encoding="utf-8"))) for path in _suite_paths())
+    assert floor == static_its, (
+        f"the workflow floor is {floor} but the suites declare {static_its} It blocks; "
+        "update the floor in .github/workflows/ci.yml"
+    )
+    assert "::error title=Pester discovered too few tests::" in text
 
 
 def test_ci_pins_an_explicit_pester_major():
