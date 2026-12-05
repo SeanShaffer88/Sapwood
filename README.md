@@ -8,7 +8,7 @@ Sapwood is a read-only disk-usage explorer for Windows. It ships as one PowerShe
 
 Logical size is the number Sapwood reports. Per-file allocated size is **Unavailable** in this edition: there is no approved managed API that can report it without compiling code or generating interop stubs. See [docs/allocation-feasibility.md](docs/allocation-feasibility.md).
 
-This repository is the PowerShell edition. Phase 2 of that edition is complete. A native Rust edition is a separate project.
+This repository hosts two editions: the PowerShell edition (`Sapwood.ps1`, Phase 2 complete) and the native Rust edition under [`rust/`](rust/) (initial headless release).
 
 ## What it can do
 

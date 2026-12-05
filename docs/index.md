@@ -5,6 +5,7 @@
 ## Core Context
 - `README.md` - Product overview, screenshots, how to run Sapwood, and the accounting summary.
 - `docs/function-reference.md` - Every function in `Sapwood.ps1`, in script order, with a one-line role and a link to the technical note that specifies it.
+- `rust/README.md` - Native Rust edition: build, run, JSON output contract, and the scope of the initial headless release.
 
 ## Product / gates
 - `docs/allocation-feasibility.md` - M0 allocated-size spike (PRD §4): APIs evaluated, rejected interop paths, **Unavailable** ship decision, and runtime constant.
