@@ -79,6 +79,7 @@ def _run_pester(pwsh: Path, path: Path, *, exclude_slow: bool = False) -> None:
             "-NoProfile",
             "-Command",
             (
+                f"Import-Module Pester -MinimumVersion 5.0.0 -MaximumVersion 5.99.99 -ErrorAction Stop; "
                 f"$r = Invoke-Pester -Path '{path.as_posix()}' -PassThru{exclude}; "
                 "if ($r.FailedCount -gt 0) { exit 1 } else { exit 0 }"
             ),

@@ -99,16 +99,35 @@ jobs:
           Write-Output $joined
           Write-Output "::notice title=Host capabilities::$joined"
 
-      - name: Install Pester and PSScriptAnalyzer
+      # Pinned to Pester 5.x on purpose. `-MinimumVersion 5.0.0` installs the
+      # newest major, which is Pester 6, and Pester 6 rejects this repository's
+      # suites outright: it removed the dash-less `Should Be` syntax all 86 files
+      # use, and its stricter discovery/run scoping leaves functions dot-sourced
+      # at the top of a test file unresolvable inside `It` blocks
+      # (CommandNotFoundException on New-SapwoodCompactModel and friends).
+      # See AUDIT.md finding F14.
+      - name: Install Pester 5.x and PSScriptAnalyzer
         shell: pwsh
         run: |
           Set-PSRepository -Name PSGallery -InstallationPolicy Trusted
-          Install-Module -Name Pester -MinimumVersion 5.0.0 -Force -Scope CurrentUser -SkipPublisherCheck
+          Install-Module -Name Pester -MinimumVersion 5.0.0 -MaximumVersion 5.99.99 -Force -Scope CurrentUser -SkipPublisherCheck
           Install-Module -Name PSScriptAnalyzer -Force -Scope CurrentUser
           New-Item -ItemType Directory -Force -Path testResults | Out-Null
-          $pester = (Get-Module -ListAvailable -Name Pester | Sort-Object Version -Descending | Select-Object -First 1).Version
-          Write-Output ("Pester {0}" -f $pester)
-          Write-Output "::notice title=Pester version::$pester"
+
+      # Autoloading picks the highest available version, so the pytest bridges
+      # would silently run Pester 6 if anything on the image provided it. Assert
+      # the version that will actually be used, and publish it as an annotation.
+      - name: Assert the Pester version the suites will run under
+        shell: pwsh
+        run: |
+          $resolved = (Get-Module -ListAvailable -Name Pester | Sort-Object Version -Descending | Select-Object -First 1).Version
+          $available = ((Get-Module -ListAvailable -Name Pester | ForEach-Object { $_.Version.ToString() }) -join ', ')
+          Write-Output ("Pester resolved {0}; available: {1}" -f $resolved, $available)
+          Write-Output ("::notice title=Pester version::resolved {0}; available {1}" -f $resolved, $available)
+          if ($null -eq $resolved -or $resolved.Major -ne 5) {
+              Write-Output ("::error title=Pester version::Resolved Pester {0}, but the suites require 5.x. Pester 6 rejects the dash-less Should syntax and top-level dot-sourcing these suites use." -f $resolved)
+              exit 1
+          }
 
       # Catches a syntax error in any .ps1 file (production script, Pester
       # suites, fixture generators) before the suites run, so a broken test file
@@ -141,7 +160,7 @@ jobs:
         continue-on-error: true
         shell: pwsh
         run: |
-          Import-Module Pester -MinimumVersion 5.0.0
+          Import-Module Pester -MinimumVersion 5.0.0 -MaximumVersion 5.99.99
           $config = New-PesterConfiguration
           $config.Run.Path = 'tests'
           $config.Run.PassThru = $true

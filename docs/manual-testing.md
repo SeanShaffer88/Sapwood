@@ -11,7 +11,7 @@ Sapwood is read-only. Scans enumerate metadata and never delete, move, or rename
 | Windows x64 with a desktop session | WPF and Explorer actions need an interactive session. Windows 10/11 is fine for day-to-day checks. Windows Server with Desktop Experience is the primary delivery target. ARM64 is untested. |
 | PowerShell **7.4 or later** (`pwsh`) | Preflight exits if the host is older. Windows PowerShell 5.1 will not run the GUI. |
 | FullLanguage | Constrained Language mode blocks WPF and the scan worker. |
-| Pester 5 (automated section only) | `Install-Module Pester -MinimumVersion 5 -Scope CurrentUser` |
+| Pester 5 (automated section only) | `Install-Module Pester -MinimumVersion 5.0.0 -MaximumVersion 5.99.99 -Force -Scope CurrentUser -SkipPublisherCheck` — pin the upper bound. `-MinimumVersion 5` alone installs Pester 6, which rejects these suites: it removed the dash-less `Should Be` syntax all 86 files use, and its stricter discovery scoping leaves functions dot-sourced at the top of a file unresolvable inside `It` blocks. Verify with `(Get-Module -ListAvailable Pester | Sort-Object Version -Descending | Select-Object -First 1).Version`. |
 | Python 3 with pytest (optional) | `python -m pip install -r requirements-dev.txt`, then `python -m pytest` from the repo root runs the same Pester files through small Python drivers. PyYAML is only needed by `tests/test_task50_ci_workflow.py`. |
 
 From the repository root, the operator launch line is:
@@ -268,7 +268,7 @@ Static contract check (no scan, well under a minute):
 pwsh.exe -NoProfile -Command "Invoke-Pester -Path .\tests\Compliance.Static.Tests.ps1 -Output Detailed"
 ```
 
-Full pytest collection (what CI runs; it shells out to `pwsh` and Pester, and skips when `pwsh` is missing):
+Full pytest collection. It shells out to `pwsh` and Pester, and skips when `pwsh` is missing — but note that a Linux machine *with* `pwsh` is not a valid host: the bridges will run and fail, because the product needs WPF and a Windows desktop. Run them on Windows, or use `tools/check_repo.py` for the platform-independent checks:
 
 ```powershell
 python -m pytest
@@ -280,7 +280,7 @@ Repository integrity gate (no PowerShell, no Windows, about a second). Run this 
 python tools/check_repo.py --verbose
 ```
 
-CI runs all three layers on every push and pull request ([.github/workflows/ci.yml](../.github/workflows/ci.yml)): this gate plus the pytest structural layer on Linux, and Pester, a `Parser::ParseFile` syntax check over every `.ps1` file, the pytest bridges and PSScriptAnalyzer on Windows. The Rust edition is tested on Linux and Windows so the `#[cfg(windows)]` reparse-point branch is compiled.
+CI runs all three layers on every push and pull request ([.github/workflows/ci.yml](../.github/workflows/ci.yml)): this gate on Linux, and Pester, a `Parser::ParseFile` syntax check over every `.ps1` file, the pytest bridges and PSScriptAnalyzer on Windows. pytest runs only on Windows — GitHub's ubuntu runners have `pwsh`, so the bridges would execute rather than skip, and then fail on the missing WPF assemblies. The Rust edition is tested on Linux and Windows so the `#[cfg(windows)]` reparse-point branch is compiled.
 
 Heavier files, if you run Pester across `tests\`:
 

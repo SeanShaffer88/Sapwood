@@ -69,6 +69,7 @@ def test_pester_largest_files_grid_navigation_suite():
             "-STA",
             "-Command",
             (
+                f"Import-Module Pester -MinimumVersion 5.0.0 -MaximumVersion 5.99.99 -ErrorAction Stop; "
                 f"$r = Invoke-Pester -Path '{PESTER_TESTS.as_posix()}' "
                 "-FullNameFilter '*Largest Files grid navigation*' -PassThru; "
                 "if ($r.FailedCount -gt 0) { exit 1 } else { exit 0 }"

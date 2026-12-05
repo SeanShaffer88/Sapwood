@@ -266,7 +266,7 @@ python -m pip install -r requirements-dev.txt
 python tools/check_repo.py
 ```
 
-All three layers run in CI on every push and pull request. [.github/workflows/ci.yml](.github/workflows/ci.yml) runs the Pester suites, the PowerShell parser check and the pytest bridges on Windows; `cargo test` on Linux and Windows; and the integrity gate plus the pytest structural layer on Linux.
+All three layers run in CI on every push and pull request. [.github/workflows/ci.yml](.github/workflows/ci.yml) runs the Pester suites, the PowerShell parser check, the pytest bridges and PSScriptAnalyzer on Windows; `cargo test` on Linux and Windows; and the repository integrity gate on Linux. The pytest bridges run on Windows only: GitHub's ubuntu runners have `pwsh`, so they would execute instead of skipping and then fail on the missing WPF assemblies. The suites require Pester 5.x — pin the upper bound when you install it, see [docs/manual-testing.md](docs/manual-testing.md).
 
 ## Roadmap
 

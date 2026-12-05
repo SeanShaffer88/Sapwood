@@ -6,6 +6,7 @@ this suite keeps its shape honest in the meantime. Runs without pwsh or cargo.
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 import pytest
@@ -135,6 +136,73 @@ def test_pester_reports_through_junit_not_the_console():
     assert "$config.Output.Verbosity = 'None'" in text
     assert "testResults/pester.xml" in text
     assert "JUnitXml" in text
+
+
+DASHLESS_SHOULD = re.compile(
+    r"\bShould\s+(?:Be|Not|Match|Throw|BeExactly|BeTrue|BeFalse|"
+    r"BeNullOrEmpty|Exist|BeGreaterThan|BeLessThan|Contain)\b"
+)
+DASHED_SHOULD = re.compile(r"\bShould\s+-\w+")
+
+
+def _suite_paths() -> list[Path]:
+    return sorted((ROOT / "tests").glob("*.Tests.ps1"))
+
+
+def test_the_suites_are_written_in_pester_5_syntax():
+    """Why CI pins Pester: every suite uses the dash-less `Should Be` form.
+
+    Pester 6 removed that syntax. If a future migration rewrites all 1,653
+    assertions to `Should -Be`, this test fails and the pin below can be lifted.
+    """
+    suites = _suite_paths()
+    assert len(suites) == 86, "suite count changed; re-check the Pester pin rationale"
+    dashless = sum(1 for path in suites if DASHLESS_SHOULD.search(path.read_text(encoding="utf-8")))
+    dashed = sum(1 for path in suites if DASHED_SHOULD.search(path.read_text(encoding="utf-8")))
+    assert dashless == len(suites), f"{dashless} of {len(suites)} suites use dash-less Should"
+    assert dashed == 0, f"{dashed} suites already use dashed Should"
+
+
+def test_ci_pins_pester_to_the_major_the_suites_support():
+    job = _job(_workflow(), "windows")
+    text = _step_text(job)
+    assert "Install-Module -Name Pester -MinimumVersion 5.0.0 -MaximumVersion 5.99.99" in text
+    assert "Import-Module Pester -MinimumVersion 5.0.0 -MaximumVersion 5.99.99" in text
+    # Autoloading picks the newest available version, so the job asserts the one
+    # that will actually run the suites and says so in an annotation.
+    assert "$resolved.Major -ne 5" in text
+    assert "::notice title=Pester version::" in text
+    assert "::error title=Pester version::" in text
+
+
+PESTER_PIN = "Import-Module Pester -MinimumVersion 5.0.0 -MaximumVersion 5.99.99"
+
+
+def _bridge_files() -> list[Path]:
+    return sorted(
+        path
+        for path in (ROOT / "tests").glob("test_*.py")
+        if path.name != Path(__file__).name and "Invoke-Pester" in path.read_text(encoding="utf-8")
+    )
+
+
+def test_every_pwsh_bridge_pins_the_pester_major_it_needs():
+    """A workflow-level Import-Module cannot reach the bridges' own pwsh sessions.
+
+    Each bridge spawns `pwsh -NoProfile -Command`, and PowerShell autoloading
+    picks the *highest* available version. windows-latest ships Pester 6.3.0, so
+    without an explicit pin every bridge runs its suite under Pester 6 -- which
+    rejects the dash-less `Should` syntax these suites are written in. The pin
+    must precede Invoke-Pester inside the same command string.
+    """
+    bridges = _bridge_files()
+    assert len(bridges) == 85, "bridge count changed; re-check the Pester pin coverage"
+    for path in bridges:
+        text = path.read_text(encoding="utf-8")
+        assert PESTER_PIN in text, f"{path.name} does not pin Pester to 5.x"
+        assert text.index(PESTER_PIN) < text.index("Invoke-Pester"), (
+            f"{path.name} imports Pester after invoking it"
+        )
 
 
 def test_a_single_step_arbitrates_the_windows_gates():

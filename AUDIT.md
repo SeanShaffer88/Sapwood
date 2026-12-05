@@ -388,3 +388,65 @@ Also added: a **host capability probe** published as an annotation (PowerShell v
 **Open:** why the pre-existing Windows Pester suites fail is not yet known — the first run predates the annotation channel. Candidates, in rough order of likelihood: time zone (runner is UTC; the failing suites are the age and local-time-formatting ones), culture-sensitive number formatting, Pester version differences against the suites' legacy `Should Be` syntax, or a fixture that needs an interactive desktop. The next run's annotations will say which.
 
 **Not a regression from this branch:** the failing suites are all pre-existing, and `Sapwood.ps1` is unmodified here. This is precisely the F1 situation — the suites had never been run by a machine — made visible.
+
+---
+
+## 13. Second CI run — root cause: F14 (Pester 6) and F15 (skip condition)
+
+Run `47563074894` was the first run whose failures were readable. Three of four jobs passed outright: `Repository integrity (Linux)` **success**, both Rust jobs **success**. The Windows job reached step 15 and failed there — the arbiter — with every gate having run and reported. The annotation channel did its job, and what it said was not what section 12 guessed.
+
+The host probe ruled out the leading hypothesis immediately:
+
+```
+PowerShell 7.6.10 | Apartment STA | LanguageMode FullLanguage | OS 10.0.26100.0
+Culture en-US | TimeZone UTC | WPF PresentationFramework loaded | WPF
+PresentationCore loaded | WPF WindowsBase loaded | WPF System.Xaml loaded
+```
+
+STA, FullLanguage and all four WPF assemblies load, so the environment supports the product. Culture is `en-US` and the time zone is UTC, neither of which turned out to matter. What mattered was one line the probe also printed: **Pester 6.3.0** — reported *before* the install step, meaning `windows-latest` ships it pre-installed.
+
+### F14 (High) — the Pester major in use rejects every suite, and the documented install command installs it
+
+Two facts, both verified in this repository:
+
+- All **86** `tests/*.Tests.ps1` files use the dash-less legacy form (`Should Be`, `Should Not`, `Should Match`, …): **1,653** assertions, and **0** uses of the dashed `Should -Be` form. Pester 5 accepts both; Pester 6 removed the legacy form.
+- The suites were actually running under **Pester 6.3.0**, which fails them with: `RuntimeException: Legacy Should syntax (without dashes) is not supported. Use 'Should -Be' instead of 'Should Be'.`
+
+Pester 6 also broke them a second way. Its stricter discovery/run scoping means functions dot-sourced at the top of a test file are not visible inside `It` blocks, which produced a wall of `CommandNotFoundException: The term 'New-SapwoodCompactModel' is not recognized…` against functions that are genuinely defined in `Sapwood.ps1` (and, for the fixture helpers, in `tests/fixtures/Common-*.ps1` or the suite itself). Those errors looked like missing production code and were not.
+
+How CI ended up on Pester 6 in *both* runs:
+
+| Run | Install command | Result |
+| --- | --- | --- |
+| 1 | `Install-Module -Name Pester -MinimumVersion 5.0.0 -RequiredVersion 5.7.1 … -ErrorAction SilentlyContinue` | `-MinimumVersion` and `-RequiredVersion` are mutually exclusive, so the command errored and `SilentlyContinue` hid it. The fallback guard then tested `Get-Module -ListAvailable -Name Pester \| Where-Object Version -ge 5.0.0`, which the pre-installed **6.3.0 satisfies** — so nothing was installed and 6.3.0 ran the suites. |
+| 2 | `Install-Module -Name Pester -MinimumVersion 5.0.0 …` | Installs the newest major: **6.3.0**. |
+
+The operator-facing documentation had the same defect: `docs/manual-testing.md` told readers to run `Install-Module Pester -MinimumVersion 5 -Scope CurrentUser`, which resolves to Pester 6 and fails all 86 suites. So this was not only a CI bug — following the repository's own setup instructions produced a broken test environment.
+
+Fixed by pinning the major everywhere it matters, and by asserting the pin at run time:
+
+- CI installs with `-MinimumVersion 5.0.0 -MaximumVersion 5.99.99` and imports with the same range. A separate step asserts `(Get-Module -ListAvailable Pester | Sort Version -Descending | Select -First 1).Version.Major -eq 5`, publishes the resolved version as an annotation, and fails the job with an explanation if it is not — autoloading otherwise silently picks 6.3.0 out from under the suites.
+- All **85** pytest bridges spawn their own `pwsh -NoProfile -Command`, so a workflow-level `Import-Module` cannot reach them; each one's command string now begins with the same pinned import. `-ErrorAction Stop` makes a missing Pester 5 a clear error instead of a fallback to 6.
+- `docs/manual-testing.md`, `README.md` and `tests/README.md` now give the pinned command and state why.
+
+Two gates keep this from regressing silently: `test_the_suites_are_written_in_pester_5_syntax` (fails when the suites migrate to dashed `Should`, which is when the pin may be lifted) and `test_every_pwsh_bridge_pins_the_pester_major_it_needs` (fails if any bridge loses its pin, or imports after invoking).
+
+*Not verified by execution:* no Pester run happened locally — `pwsh` is absent in this sandbox. The Pester 5.x behaviour is inferred from Pester 6's own error text naming the removed syntax, from the count of legacy assertions, and from the fact that these suites were written and passed under Pester 5 before CI existed. The next CI run is the first real evidence.
+
+Migrating all 1,653 assertions to `Should -Be` would make the suites work under both majors, but that is a separate, mechanical change across 86 files and is not part of this audit's scope. It is recorded here as the eventual way to retire the pin.
+
+### F15 (Medium) — "is pwsh present?" is not "can this host run the product?"
+
+Every bridge skipped on `_resolve_powershell()`, which probes only for a `pwsh` binary at version 7.4+. GitHub's ubuntu runners have `pwsh`, so on the Linux job the bridges declined to skip, ran, and failed on the missing WPF assemblies and Windows desktop — reporting 10+ failures for an environment the product explicitly does not support. `Sapwood.ps1` itself gets this right: `Invoke-SapwoodPreflight` demands PowerShell 7.4+ *and* FullLanguage and exits 1 otherwise.
+
+Fixed structurally: pytest no longer runs on the Linux job at all, which now runs only `tools/check_repo.py`. The Windows job runs the full pytest suite. `test_linux_job_does_not_run_the_pwsh_bridges` pins that split, and the reason is documented in the workflow, `README.md`, `tests/README.md` and `docs/manual-testing.md`.
+
+*Still open:* the bridges' own skip condition remains `pwsh`-presence-only, so a developer running `python -m pytest` on Linux still gets failures rather than skips. The correct fix is to probe the same capabilities the product requires — Windows, FullLanguage, and that the WPF assemblies load — and skip otherwise. That touches 85 duplicated copies of `_resolve_powershell`, which should first be collapsed into one shared helper in a `tests/conftest.py`. Deferred deliberately: it does not affect CI now, and doing it as part of a diagnostics change would have mixed two concerns in one diff.
+
+### What the second run established
+
+- The Rust fixes (F3, F4, F5) pass on Linux **and** Windows, so the `#[cfg(windows)]` reparse branch in `scan::is_link` compiles and its tests pass on the platform it exists for.
+- `Parser::ParseFile` over every `.ps1` passes on Windows, including the new `tests/LargeTreeGuard.Tests.ps1` and the modified `tests/fixtures/Generate-LargeTree.ps1` (F8).
+- `tools/check_repo.py` passes on Linux (72 checks) and PSScriptAnalyzer reports 0 Error-severity findings against `Sapwood.ps1`.
+- The PSScriptAnalyzer full report has a **443-finding** non-blocking baseline: 198 `PSUseOutputTypeCorrectly`, 125 `PSAvoidAssignmentToAutomaticVariable`, 117 `PSReviewUnusedParameter`, 2 `PSUseDeclaredVarsMoreThanAssignments`, 1 `PSUseBOMForUnicodeEncodedFile`. Worth a follow-up; `PSAvoidAssignmentToAutomaticVariable` at 125 occurrences is the one to look at first, since assigning to an automatic variable is a real bug class rather than a style preference.
+- No suite in this repository has ever been observed passing on a machine, including now. F14 means the first green Pester run is still ahead.

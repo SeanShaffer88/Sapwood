@@ -1,6 +1,8 @@
 # Sapwood tests
 
-Three layers, all run by `.github/workflows/ci.yml` on every push and pull request: the Pester suites plus a PowerShell parser check and PSScriptAnalyzer on Windows, `cargo test` for `rust/` on Linux and Windows, and the Python structural layer (`tools/check_repo.py` and `python -m pytest`) on Linux. Which suites are slow or environment-sensitive: [../docs/manual-testing.md](../docs/manual-testing.md).
+Three layers, all run by `.github/workflows/ci.yml` on every push and pull request: the Pester suites plus a PowerShell parser check and PSScriptAnalyzer on Windows, `cargo test` for `rust/` on Linux and Windows, and the repository integrity gate (`tools/check_repo.py`) on Linux. `python -m pytest` runs on the Windows job, because the bridges shell out to a WPF-capable `pwsh`; on Linux they execute and fail rather than skip.
+
+Every suite here uses the dash-less `Should Be` syntax, so they need **Pester 5.x**. Install it with `Install-Module Pester -MinimumVersion 5.0.0 -MaximumVersion 5.99.99 -Force -Scope CurrentUser -SkipPublisherCheck`; `-MinimumVersion 5` alone pulls Pester 6, which rejects that syntax outright. Which suites are slow or environment-sensitive: [../docs/manual-testing.md](../docs/manual-testing.md).
 
 ## Static compliance
 
