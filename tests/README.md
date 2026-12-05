@@ -2,7 +2,7 @@
 
 Three layers, all run by `.github/workflows/ci.yml` on every push and pull request: the Pester suites plus a PowerShell parser check and PSScriptAnalyzer on Windows, `cargo test` for `rust/` on Linux and Windows, and the repository integrity gate (`tools/check_repo.py`) on Linux. `python -m pytest` runs on the Windows job, because the bridges shell out to a WPF-capable `pwsh`; on Linux they execute and fail rather than skip.
 
-Every suite here uses the dash-less `Should Be` syntax, so they need **Pester 5.x**. Install it with `Install-Module Pester -MinimumVersion 5.0.0 -MaximumVersion 5.99.99 -Force -Scope CurrentUser -SkipPublisherCheck`; `-MinimumVersion 5` alone pulls Pester 6, which rejects that syntax outright. Which suites are slow or environment-sensitive: [../docs/manual-testing.md](../docs/manual-testing.md).
+**No Pester version currently runs these suites green.** They are written for Pester 4 semantics: all 86 use the dash-less `Should Be` form (1,653 assertions, none dashed), 79 dot-source `Sapwood.ps1` at file level, 58 define helper functions at file level, and all 86 assign file-level variables that blocks read. Pester 5 and 6 execute file-level code during Discovery only, so during Run those functions are undefined and those variables are null. Pester 6 additionally removed the dash-less syntax outright. `AUDIT.md` finding F16 records the evidence and the three candidate fixes. Which suites are slow or environment-sensitive: [../docs/manual-testing.md](../docs/manual-testing.md).
 
 ## Static compliance
 

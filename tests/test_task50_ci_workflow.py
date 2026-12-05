@@ -149,11 +149,14 @@ def _suite_paths() -> list[Path]:
     return sorted((ROOT / "tests").glob("*.Tests.ps1"))
 
 
-def test_the_suites_are_written_in_pester_5_syntax():
-    """Why CI pins Pester: every suite uses the dash-less `Should Be` form.
+def test_the_suites_use_legacy_dashless_should_syntax():
+    """Every suite uses the dash-less `Should Be` form, which Pester 6 removed.
 
-    Pester 6 removed that syntax. If a future migration rewrites all 1,653
-    assertions to `Should -Be`, this test fails and the pin below can be lifted.
+    This is one of four Pester-4-era conventions the suites share; see AUDIT.md
+    finding F16 for the full picture and the pending decision on which Pester
+    major the project targets. If a future migration rewrites all 1,653
+    assertions to `Should -Be`, this test fails and the rationale must be
+    revisited rather than the pin silently kept.
     """
     suites = _suite_paths()
     assert len(suites) == 86, "suite count changed; re-check the Pester pin rationale"
@@ -163,7 +166,8 @@ def test_the_suites_are_written_in_pester_5_syntax():
     assert dashed == 0, f"{dashed} suites already use dashed Should"
 
 
-def test_ci_pins_pester_to_the_major_the_suites_support():
+def test_ci_pins_an_explicit_pester_major():
+    """Provisional: see AUDIT.md F16. No Pester major runs these suites green yet."""
     job = _job(_workflow(), "windows")
     text = _step_text(job)
     assert "Install-Module -Name Pester -MinimumVersion 5.0.0 -MaximumVersion 5.99.99" in text

@@ -450,3 +450,49 @@ Fixed structurally: pytest no longer runs on the Linux job at all, which now run
 - `tools/check_repo.py` passes on Linux (72 checks) and PSScriptAnalyzer reports 0 Error-severity findings against `Sapwood.ps1`.
 - The PSScriptAnalyzer full report has a **443-finding** non-blocking baseline: 198 `PSUseOutputTypeCorrectly`, 125 `PSAvoidAssignmentToAutomaticVariable`, 117 `PSReviewUnusedParameter`, 2 `PSUseDeclaredVarsMoreThanAssignments`, 1 `PSUseBOMForUnicodeEncodedFile`. Worth a follow-up; `PSAvoidAssignmentToAutomaticVariable` at 125 occurrences is the one to look at first, since assigning to an automatic variable is a real bug class rather than a style preference.
 - No suite in this repository has ever been observed passing on a machine, including now. F14 means the first green Pester run is still ahead.
+
+---
+
+## 14. F16 (High) — no Pester version runs these suites: they are written for Pester 4 semantics
+
+Run `47564629831` pinned Pester 5.x as section 13 described. The legacy-syntax errors disappeared, which confirmed the F14 diagnosis about Pester 6 — and left a second, larger defect visible underneath it. The Windows job still failed at the arbiter, with two error classes:
+
+```
+CommandNotFoundException: The term 'New-SapwoodCompactModel' is not recognized as a name of
+  a cmdlet, function, script file, or executable program.
+ParameterBindingValidationException: Cannot bind argument to parameter 'Path' because it is null.
+  at <ScriptBlock>, D:\a\Sapwood\Sapwood\tests\EnumerateSliceStarts.Tests.ps1:12
+```
+
+Both are the same bug. `EnumerateSliceStarts.Tests.ps1` line 12 is `Join-Path $repoRoot 'Sapwood.ps1'`, inside a `BeforeAll`, and `$repoRoot` is assigned on line 1 at file level. `New-SapwoodCompactModel` is genuinely defined in `Sapwood.ps1`, which line 4 dot-sources at file level. Under Pester 5 and 6, file-level code runs during **Discovery** and is *not* re-executed for **Run**, so during Run the file-level variables are null and the dot-sourced functions are undefined. The suites were written for Pester 4, where file-level code runs once in the same scope as the tests.
+
+**Section 13 attributed the `CommandNotFoundException` wall to Pester 6's "stricter discovery scoping". That was wrong** — it is not a Pester 6 change, it is the Pester 5 execution model, and it is the reason the suites fail under 5 as well. Only the dash-less-`Should` rejection is genuinely Pester 6.
+
+Measured across all 86 `tests/*.Tests.ps1`:
+
+| Convention | Suites | Effect under Pester 5/6 |
+| --- | --- | --- |
+| Dot-source a script at file level (`. (Join-Path …)`) | **79** | Production and fixture-helper functions undefined during Run |
+| Define helper functions at file level | **58** | Those helpers undefined during Run |
+| Assign file-level variables that blocks read | **86** | Those variables null during Run |
+| Dash-less `Should Be` / `Should Not` / … | **86** (1,653 assertions) | Deprecated under Pester 5, **removed** under Pester 6 |
+
+And the reverse test, which is what settles the intent question: **0** suites use any Pester-5-only construct — no `BeforeDiscovery`, no `New-PesterConfiguration`, no `$PesterPreference`, no `Set-ItResult`, no dashed `Should` — and only **6** use `BeforeAll` at all. `0` use `Mock` or `InModuleScope`. There is no evidence the suites were ever written against Pester 5.
+
+The documentation claimed otherwise. `README.md` said "Pester 5 runs individual files", `docs/manual-testing.md` prescribed `-MinimumVersion 5` and used `Invoke-Pester -Output Detailed` (a Pester-5-only parameter), and `tests/README.md` described a three-layer suite that CI ran. None of that had ever been executed, which is exactly what F1 (no CI) allowed: the repository's stated test framework and its actual test code had drifted apart with nothing to catch it. Those claims are corrected in this commit, and the CI pin is now labelled provisional in the workflow itself.
+
+### Three candidate fixes
+
+| Option | Change | Risk | Consequence |
+| --- | --- | --- | --- |
+| **A. Pin Pester 4.x** | `-MinimumVersion 4.0.0 -MaximumVersion 4.99.99` in CI and in all 85 bridges; the Pester gate step rewritten to Pester 4 parameters (`-Show None -PassThru -OutputFormat JUnitXml -OutputFile`), because `New-PesterConfiguration`, `Output.Verbosity` and `FailedContainers` are Pester-5-only; docs changed from "Pester 5" to "Pester 4" | Low code churn, but Pester 4.10.1 dates from 2020 and its behaviour on PowerShell 7.6 is unverified here | Suites run as authored. Locks the project to an unmaintained framework, and `-Output Detailed` in the docs becomes wrong in the other direction |
+| **B. Migrate the suites to Pester 5** | Wrap each file-level header (dot-sources, variables, helper functions) in a file-level `BeforeAll { … }`, and rewrite 1,653 assertions to dashed `Should -Be` | Mechanical and scriptable — `0` suites use `-ForEach` on a block and only `1` interpolates a variable into an `It` name, so nothing needs `BeforeDiscovery` — but it touches all 86 files and cannot be validated in this sandbox (no `pwsh`) | Matches the documented intent, stays on a maintained framework, and is the fix the Pester migration guide prescribes. Largest diff of the three |
+| **C. Leave it red and documented** | Nothing further | None | CI stays red with accurate annotations; the repository keeps 86 suites that have never passed on a machine |
+
+Recommendation: **B**, because A trades a broken suite for an unmaintained framework and the migration is mechanical — but B is the project owner's call, not an audit follow-up, since it rewrites every test file. Whichever is chosen, the two gates added in section 13 (`test_the_suites_use_legacy_dashless_should_syntax`, `test_every_pwsh_bridge_pins_the_pester_major_it_needs`) should be updated in the same commit so they encode the decision rather than the interim state.
+
+*Not verified by execution:* everything in this section comes from CI annotations and static measurement. No Pester run of any version has happened in this sandbox, so the claim that Pester 4 would make the suites pass is inference from the execution-model difference, not observation.
+
+### Net state of the CI work
+
+Green and verified on machines: `Repository integrity (Linux)`, `Rust edition (ubuntu-latest)`, `Rust edition (windows-latest)`, `Parse every PowerShell file` over all 86 suites plus `Sapwood.ps1`, and `PSScriptAnalyzer` at Error severity (0 findings against `Sapwood.ps1`, with a 440-finding non-blocking baseline). Red for one reason only, F16, which predates this branch and which this branch is the first thing ever to detect. The Rust remediation (F3, F4, F5), the fixture guard (F8), the encoding fixes (F11, F12) and the integrity gate (72 checks) are all confirmed by execution; the Pester suites (F1's purpose) are not, and cannot be until F16 is decided.

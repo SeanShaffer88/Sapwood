@@ -99,13 +99,17 @@ jobs:
           Write-Output $joined
           Write-Output "::notice title=Host capabilities::$joined"
 
-      # Pinned to Pester 5.x on purpose. `-MinimumVersion 5.0.0` installs the
-      # newest major, which is Pester 6, and Pester 6 rejects this repository's
-      # suites outright: it removed the dash-less `Should Be` syntax all 86 files
-      # use, and its stricter discovery/run scoping leaves functions dot-sourced
-      # at the top of a test file unresolvable inside `It` blocks
-      # (CommandNotFoundException on New-SapwoodCompactModel and friends).
-      # See AUDIT.md finding F14.
+      # Pinned to an explicit Pester major because `-MinimumVersion 5.0.0`
+      # installs the newest, and windows-latest ships Pester 6.3.0 pre-installed,
+      # so autoloading silently picks it. Pester 6 rejects these suites outright
+      # (dash-less `Should Be` was removed).
+      #
+      # NOTE: this pin does NOT make the suites pass. They are written for Pester
+      # 4 semantics -- file-level dot-sourcing, file-level variables and helper
+      # functions -- and Pester 5 and 6 both run file-level code during Discovery
+      # only, so during Run the functions are undefined and the variables null.
+      # AUDIT.md finding F16 records the evidence and three candidate fixes; the
+      # 5.x bounds below are provisional until one is chosen.
       - name: Install Pester 5.x and PSScriptAnalyzer
         shell: pwsh
         run: |

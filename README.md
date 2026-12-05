@@ -266,7 +266,7 @@ python -m pip install -r requirements-dev.txt
 python tools/check_repo.py
 ```
 
-All three layers run in CI on every push and pull request. [.github/workflows/ci.yml](.github/workflows/ci.yml) runs the Pester suites, the PowerShell parser check, the pytest bridges and PSScriptAnalyzer on Windows; `cargo test` on Linux and Windows; and the repository integrity gate on Linux. The pytest bridges run on Windows only: GitHub's ubuntu runners have `pwsh`, so they would execute instead of skipping and then fail on the missing WPF assemblies. The suites require Pester 5.x — pin the upper bound when you install it, see [docs/manual-testing.md](docs/manual-testing.md).
+All three layers run in CI on every push and pull request. [.github/workflows/ci.yml](.github/workflows/ci.yml) runs the Pester suites, the PowerShell parser check, the pytest bridges and PSScriptAnalyzer on Windows; `cargo test` on Linux and Windows; and the repository integrity gate on Linux. The pytest bridges run on Windows only: GitHub's ubuntu runners have `pwsh`, so they would execute instead of skipping and then fail on the missing WPF assemblies. **Known red:** the 86 suites are written for Pester 4 semantics — top-level dot-sourcing, top-level variables and helper functions, dash-less `Should` — and Pester 5 and 6 run file-level code during Discovery only, so every suite fails with `CommandNotFoundException` or a null path. See `AUDIT.md` finding F16 for the evidence and the three candidate fixes; the version pin in CI is provisional until that is decided.
 
 ## Roadmap
 
