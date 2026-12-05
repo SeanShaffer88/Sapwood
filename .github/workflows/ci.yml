@@ -272,6 +272,24 @@ jobs:
         shell: pwsh
         run: python -m pip install --upgrade pip -r requirements-dev.txt
 
+      # The Pester suites regenerate parts of tests/fixtures through their setup
+      # scripts, and Set-Content emits CRLF on Windows, so tracked fixture files
+      # are left modified with platform line endings. The repository integrity gate
+      # then judges those rewritten files instead of the committed ones and fails
+      # the LF check. Restore the tree first: the gate must see what is in the
+      # index, which is what every other machine checks out. AUDIT.md finding F17.
+      - name: Restore fixtures the Pester suites rewrote
+        if: always()
+        shell: pwsh
+        run: |
+          $dirty = @(git status --porcelain -- tests/fixtures)
+          Write-Output ("{0} fixture path(s) modified by the test run." -f $dirty.Count)
+          if ($dirty.Count -gt 0) {
+              $listed = ($dirty | Select-Object -First 8) -join '; '
+              Write-Output ("::notice title=Fixtures rewritten by the test run::{0} path(s): {1}" -f $dirty.Count, $listed)
+              git checkout -- tests/fixtures
+          }
+
       - name: Run pytest bridges against pwsh
         id: pytest
         if: always()

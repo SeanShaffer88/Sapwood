@@ -45,19 +45,19 @@ function Assert-SapwoodReaderRangesMatchContiguousSlices {
         [int] $ownLength = $ownRange[1]
 
         for ($fileIndex = $ownStart; $fileIndex -lt ($ownStart + $ownLength); $fileIndex++) {
-            [int]$ScanModel.FileParentFolderIndices[$fileIndex] | Should Be $folderIndex
+            [int]$ScanModel.FileParentFolderIndices[$fileIndex] | Should -Be $folderIndex
         }
 
         for ($fileIndex = 0; $fileIndex -lt $ScanModel.FileNames.Count; $fileIndex++) {
             if ([int]$ScanModel.FileParentFolderIndices[$fileIndex] -eq $folderIndex) {
-                ($fileIndex -ge $ownStart -and $fileIndex -lt ($ownStart + $ownLength)) | Should Be $true
+                ($fileIndex -ge $ownStart -and $fileIndex -lt ($ownStart + $ownLength)) | Should -Be $true
             }
         }
 
         [int] $ownCount = [int]$ScanModel.FolderOwnFileCounts[$folderIndex]
         if ($ownCount -gt 0) {
-            $ownLength | Should Be $ownCount
-            [int]$ScanModel.FolderOwnFileStartIndices[$folderIndex] | Should Be $ownStart
+            $ownLength | Should -Be $ownCount
+            [int]$ScanModel.FolderOwnFileStartIndices[$folderIndex] | Should -Be $ownStart
         }
 
         $childRange = Get-SapwoodChildFolderRange -ModelLists $ScanModel -FolderIndex $folderIndex
@@ -65,19 +65,19 @@ function Assert-SapwoodReaderRangesMatchContiguousSlices {
         [int] $childLength = $childRange[1]
 
         for ($childIndex = $childStart; $childIndex -lt ($childStart + $childLength); $childIndex++) {
-            [int]$ScanModel.FolderParentIndices[$childIndex] | Should Be $folderIndex
+            [int]$ScanModel.FolderParentIndices[$childIndex] | Should -Be $folderIndex
         }
 
         for ($candidate = 0; $candidate -lt $folderCount; $candidate++) {
             if ([int]$ScanModel.FolderParentIndices[$candidate] -eq $folderIndex) {
-                ($candidate -ge $childStart -and $candidate -lt ($childStart + $childLength)) | Should Be $true
+                ($candidate -ge $childStart -and $candidate -lt ($childStart + $childLength)) | Should -Be $true
             }
         }
 
         [int] $childCount = [int]$ScanModel.FolderChildFolderCounts[$folderIndex]
         if ($childCount -gt 0) {
-            $childLength | Should Be $childCount
-            [int]$ScanModel.FolderChildFolderStartIndices[$folderIndex] | Should Be $childStart
+            $childLength | Should -Be $childCount
+            [int]$ScanModel.FolderChildFolderStartIndices[$folderIndex] | Should -Be $childStart
         }
     }
 }

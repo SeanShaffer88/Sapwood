@@ -84,7 +84,7 @@ Describe 'Get-FilePath' {
 
     It 'rejects invalid folder and file indices' {
         $model = New-SapwoodCompactModel -RootFolderName 'C:\x'
-        { Get-FolderPath -Model $model -Index 3 } | Should -Throw 'out of range'
-        { Get-FilePath -Model $model -FileIndex 0 } | Should -Throw 'out of range'
+        { Get-FolderPath -Model $model -Index 3 } | Should -Throw '*out of range*'
+        { Get-FilePath -Model $model -FileIndex 0 } | Should -Throw '*out of range*'
     }
 }

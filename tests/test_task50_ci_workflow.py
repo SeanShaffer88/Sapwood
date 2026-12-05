@@ -230,6 +230,65 @@ def _strip_here_strings(lines: list[str]) -> list[str]:
     return out
 
 
+def test_no_legacy_should_anywhere_under_tests():
+    """Helpers count too, and one was missed the first time.
+
+    `tests/fixtures/Common-SliceInvariantHelpers.ps1` asserts with `Should` inside
+    a shared helper. The migration only rewrote `*.Tests.ps1`, so three suites
+    failed at run time with "Legacy Should syntax (without dashes) is not
+    supported in Pester 5" -- reported against the suite, naming a helper the
+    suite merely calls.
+    """
+    offenders = []
+    for path in sorted((ROOT / "tests").rglob("*.ps1")):
+        text = path.read_text(encoding="utf-8")
+        if LEGACY_SHOULD.search(text):
+            offenders.append(path.relative_to(ROOT).as_posix())
+    assert not offenders, f"legacy dash-less Should in: {offenders}"
+
+
+THROW_EXPECTATION = re.compile(r"Should -Throw\s+(['\"])([^'\"]+)\1")
+
+
+def test_throw_expectations_are_wildcards_not_exact_matches():
+    """`Should -Throw 'text'` matches with -like, so a bare literal means "exact".
+
+    Six expectations named a fragment of the product's message -- `'out of
+    range'` against `Folder index 3 is out of range (count 1).` -- so they could
+    never match. They had never been run, which is the whole of F1.
+    """
+    offenders = []
+    for path in sorted((ROOT / "tests").rglob("*.ps1")):
+        for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+            for quote, expected in THROW_EXPECTATION.findall(line):
+                if "*" not in expected and "?" not in expected:
+                    offenders.append(f"{path.name}:{number} -Throw {quote}{expected}{quote}")
+    assert not offenders, (
+        "exact-match throw expectations; the product's messages carry more text: "
+        + "; ".join(offenders)
+    )
+
+
+def test_ci_restores_fixtures_before_the_integrity_gate():
+    """The suites rewrite tracked fixtures with CRLF, then the gate judges them.
+
+    `git ls-files --eol` reports i/lf w/lf for every fixture, so the committed
+    bytes are LF; on Windows the setup scripts' `Set-Content` rewrote them with
+    CRLF and the LF check failed on files that are pristine in the index.
+    """
+    steps = {str(step.get("name", "")): step for step in _job(_workflow(), "windows")["steps"]}
+    restore = [name for name in steps if "Restore fixtures" in name]
+    assert restore, "the Windows job must restore tests/fixtures before pytest"
+    run = str(steps[restore[0]].get("run", ""))
+    assert "git checkout -- tests/fixtures" in run
+    assert "git status --porcelain -- tests/fixtures" in run
+
+    names = list(steps)
+    assert names.index(restore[0]) < names.index("Run pytest bridges against pwsh"), (
+        "the restore must happen before the gate that reads the tree"
+    )
+
+
 def test_no_file_level_code_after_the_first_describe():
     """The migration moved the header; code *below* it moved too.
 

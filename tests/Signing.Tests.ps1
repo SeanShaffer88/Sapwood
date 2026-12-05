@@ -6,7 +6,8 @@
 # test_discovery_phase_calls_are_satisfiable keeps them from drifting.
 $script:SapwoodSigningIntegrationHostReady = $IsWindows -and
     ([version]$PSVersionTable.PSVersion -ge [version]'7.4') -and
-    [bool](Get-Command -Name New-SelfSignedCertificate -ErrorAction SilentlyContinue)
+    [bool](Get-Command -Name New-SelfSignedCertificate -ErrorAction SilentlyContinue) -and
+    ($env:GITHUB_ACTIONS -ne 'true')
 
 BeforeAll {
     $repoRoot = Split-Path -Parent $PSScriptRoot
@@ -24,6 +25,15 @@ BeforeAll {
         }
 
         if (-not (Get-Command -Name New-SelfSignedCertificate -ErrorAction SilentlyContinue)) {
+            return $false
+        }
+
+        # Publishing to the Root store goes through certutil -addstore Root, which
+        # raises a Windows security dialog. A hosted runner has nobody to click it
+        # and the call hung until its timeout: CI reported "certutil -f -user
+        # -addstore Root ...cer did not exit within 30 seconds". Skipped on GitHub
+        # Actions, run everywhere else. See AUDIT.md finding F18.
+        if ($env:GITHUB_ACTIONS -eq 'true') {
             return $false
         }
 

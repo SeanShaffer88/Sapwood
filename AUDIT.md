@@ -637,3 +637,36 @@ That second case is the reason `test_discovery_phase_calls_are_satisfiable` exis
 - `SliceRangeHelpers.Tests.ps1:69` and `SliceRequeueAcceptance.Tests.ps1:140` — both fail inside `Assert-SapwoodReaderRangesMatchContiguousSlices`, which is an *assertion helper* in `tests/fixtures/Common-SliceInvariantHelpers.ps1`, not a missing command. Its dot-source is in `BeforeAll` and the other tests in those suites pass, so the helper is defined; the ErrorRecord header names the function because it threw.
 
 The diagnostic step truncated its reason at 240 characters and formatted the whole `ErrorRecord`, whose `Out-String` opens with the invocation line and script stack trace — which is why "an invariant assertion failed" was indistinguishable from "a command was not recognized". It now prefers `ErrorRecord.Exception.Message`, allows 400 characters, and names up to 20 suites instead of 12 (25 tests had failed across more suites than the cap showed). These four may be genuine behavioural findings about `Sapwood.ps1`, or tests that were written against behaviour that never existed; nothing has run them before, so neither can be assumed. They are the next thing to read, with messages that will finally be legible.
+
+---
+
+## 18. Third full run: 392 tests, 381 passing, and the last five failures
+
+Run `47573454711`: **392 discovered, 381 passed, 9 failed, 81 of 86 suites healthy**. The `Exception.Message` change made every remaining failure self-describing, and each turned out to be a distinct, named cause rather than a migration artifact.
+
+### F17 (Medium) — the test run rewrites tracked fixtures with platform line endings
+
+`tools/check_repo.py` failed its `every tracked text file uses LF` check on Windows, naming `tests/fixtures/enumeration/tree/hidden.dat`, `visible.txt`, `sub/nested.txt` and three `expected-logical.json` manifests. `git ls-files --eol` reports `i/lf w/lf attr/text=auto eol=lf` for all of them, so the committed bytes are LF and the `.gitattributes` policy is being applied. The files were not checked out with CRLF — **the Pester run rewrote them**. Five fixture setup scripts (`Setup-EnumerationFixtures`, `Setup-HiddenSystemFixture`, `Setup-PathValidationFixtures`, `Setup-ReparseCasesFixture`, `Setup-StandardTreeFixture`) build their trees with `Set-Content`, which emits CRLF on Windows, and the Windows job ran the integrity gate afterwards, through the pytest bridge, against the dirtied tree.
+
+This is the second time a check judged a file the test run had changed; the first was `test_task57`'s LF check walking an untracked junction marker. The difference here is that these files *are* tracked, so scoping to `git ls-files` cannot help.
+
+Fixed by restoring the tree before the gate: a `Restore fixtures the Pester suites rewrote` step reports how many fixture paths the run modified, publishes them as an annotation, and runs `git checkout -- tests/fixtures`. The gate then judges what is in the index, which is what every other machine checks out. `test_ci_restores_fixtures_before_the_integrity_gate` pins the step and its position ahead of pytest.
+
+*Follow-up worth doing:* the setup scripts should write LF explicitly (`[System.IO.File]::WriteAllText` with `` "`n" ``) so a test run leaves the working tree clean on every platform. Restoring the tree treats the symptom; a dirty tree after a test run can also mask a genuine change to a committed fixture.
+
+### F18 (Low) — the signing test needs a dialog a hosted runner cannot answer
+
+`Signing.Tests.ps1` publishes its test certificate to the Root store through `certutil -f -user -addstore Root`, which raises the Windows security dialog. On the runner it hung: `certutil … did not exit within 30 seconds`. The suite now discovers 9 tests and 8 pass — the container that had vanished in section 17.1 is back — and the host-readiness predicate, in both of its copies, returns false when `$env:GITHUB_ACTIONS` is `true`, so the test skips on hosted runners and still runs on a developer machine where somebody can click.
+
+This reduces CI coverage of the AllSigned path deliberately. The alternative is a runner with an interactive session, which GitHub does not provide.
+
+### Two pre-existing test defects the run exposed
+
+- **A shared helper still used Pester 4 assertions.** `tests/fixtures/Common-SliceInvariantHelpers.ps1` asserts with `Should Be` inside `Assert-SapwoodReaderRangesMatchContiguousSlices`. The migration rewrote `*.Tests.ps1` only, so `SliceRangeHelpers` and `SliceRequeueAcceptance` failed with `Legacy Should syntax … is not supported in Pester 5` — reported against the suite and naming a helper the suite merely calls, which is why the earlier `CommandNotFoundException` reading of these two looked plausible. All 8 assertions are dashed, and `test_no_legacy_should_anywhere_under_tests` now covers `tests/**/*.ps1` rather than the suites alone.
+- **Six `Should -Throw` expectations could never have matched.** `Should -Throw 'text'` matches with `-like`, so a literal with no wildcard means *exact*. The six named a fragment of the product's message: `'out of range'` against `Folder index 3 is out of range (count 1).` (Sapwood.ps1:3200), and `"Unsupported SapwoodSnapshot version '2'"` against `Unsupported SapwoodSnapshot version '2'. Expected version 1.` (Sapwood.ps1:19222), plus four more at 3250, 19094, 19217 and 19280. Each expectation was checked against the real `throw` in `Sapwood.ps1` before being wrapped in wildcards, so the assertions still test what they meant to. `test_throw_expectations_are_wildcards_not_exact_matches` prevents a new one.
+
+These are not regressions and not migration damage. They are assertions that were written against behaviour nobody had ever executed — F1's actual cost, itemised.
+
+### Position
+
+The repository went from *no suite ever observed running on a machine* to 392 tests discovered and 381 passing on `windows-latest`, with both Rust jobs, the Linux integrity gate, the PowerShell parse check over all 86 suites and `Sapwood.ps1`, and the Error-severity analyzer gate green. Every remaining failure has a name, a message and a cause recorded above.

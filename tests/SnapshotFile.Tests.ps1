@@ -217,7 +217,7 @@ Describe 'Read-SapwoodSnapshotFile' {
             $path = Join-Path $tempDir 'v2.fsnap'
             $body = "# SapwoodSnapshot: 2`r`n# Folders`r`n.,0,0,0,0,0,0,0,0,0,0,0,`r`n# Extensions`r`n"
             [System.IO.File]::WriteAllText($path, $body, [System.Text.UTF8Encoding]::new($true))
-            { Read-SapwoodSnapshotFile -Path $path } | Should -Throw "Unsupported SapwoodSnapshot version '2'"
+            { Read-SapwoodSnapshotFile -Path $path } | Should -Throw "*Unsupported SapwoodSnapshot version '2'*"
         }
         finally {
             if (Test-Path -LiteralPath $tempDir) {
@@ -233,7 +233,7 @@ Describe 'Read-SapwoodSnapshotFile' {
             $path = Join-Path $tempDir 'nover.fsnap'
             $body = "# ScanId: x`r`n# Folders`r`n.,0,0,0,0,0,0,0,0,0,0,0,`r`n# Extensions`r`n"
             [System.IO.File]::WriteAllText($path, $body, [System.Text.UTF8Encoding]::new($true))
-            { Read-SapwoodSnapshotFile -Path $path } | Should -Throw 'missing SapwoodSnapshot version'
+            { Read-SapwoodSnapshotFile -Path $path } | Should -Throw '*missing SapwoodSnapshot version*'
         }
         finally {
             if (Test-Path -LiteralPath $tempDir) {
@@ -249,7 +249,7 @@ Describe 'Read-SapwoodSnapshotFile' {
             $path = Join-Path $tempDir 'cols.fsnap'
             $body = "# SapwoodSnapshot: 1`r`n# Folders`r`n.,0,0,0,0,0,0,0,0,0,0,0`r`n# Extensions`r`n"
             [System.IO.File]::WriteAllText($path, $body, [System.Text.UTF8Encoding]::new($true))
-            { Read-SapwoodSnapshotFile -Path $path } | Should -Throw 'Folder row on line 3 has 12 columns'
+            { Read-SapwoodSnapshotFile -Path $path } | Should -Throw '*Folder row on line 3 has 12 columns*'
         }
         finally {
             if (Test-Path -LiteralPath $tempDir) {
@@ -265,7 +265,7 @@ Describe 'Read-SapwoodSnapshotFile' {
             $path = Join-Path $tempDir 'quote.fsnap'
             $body = "# SapwoodSnapshot: 1`r`n# Folders`r`n`"abc,0,0,0,0,0,0,0,0,0,0,0,`r`n# Extensions`r`n"
             [System.IO.File]::WriteAllText($path, $body, [System.Text.UTF8Encoding]::new($true))
-            { Read-SapwoodSnapshotFile -Path $path } | Should -Throw 'Unterminated quote on line 3'
+            { Read-SapwoodSnapshotFile -Path $path } | Should -Throw '*Unterminated quote on line 3*'
         }
         finally {
             if (Test-Path -LiteralPath $tempDir) {
