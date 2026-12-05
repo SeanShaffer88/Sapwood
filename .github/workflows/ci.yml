@@ -195,7 +195,75 @@ jobs:
       - name: Annotate Pester failures
         if: always()
         shell: pwsh
-        run: python tools/report_failures.py --junit testResults/pester.xml --limit 6 --summary
+        run: python tools/report_failures.py --junit testResults/pester.xml --limit 12 --summary
+
+      # Runs only when the Pester gate is red. The aggregate counts cannot say
+      # *which* suite lost its tests, and a suite that errors during Discovery
+      # contributes zero tests and one failed container rather than any failed
+      # test -- so it is invisible in the failure annotations. Re-running the
+      # suites one at a time names it. Pester's container and test objects do not
+      # have a documented property for every failure shape, so the reason is
+      # gathered from several candidates and falls back to a truncated dump.
+      - name: Diagnose which suites lost or failed tests
+        if: always() && steps.pester.outcome != 'success'
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          Import-Module Pester -MinimumVersion 5.0.0 -MaximumVersion 5.99.99
+          $suites = @(Get-ChildItem -Path tests -Filter *.Tests.ps1 | Sort-Object Name)
+          Write-Output ("Re-running {0} suites individually." -f $suites.Count)
+          $reported = 0
+          $healthy = 0
+          foreach ($suite in $suites) {
+              $config = New-PesterConfiguration
+              $config.Run.Path = $suite.FullName
+              $config.Run.PassThru = $true
+              $config.Output.Verbosity = 'None'
+              $r = Invoke-Pester -Configuration $config
+              $containers = @($r.FailedContainers).Count
+              $blocks = @($r.FailedBlocks).Count
+              if ($r.TotalCount -gt 0 -and $r.FailedCount -eq 0 -and $containers -eq 0 -and $blocks -eq 0) {
+                  $healthy++
+                  Write-Output ("ok {0}: {1} tests" -f $suite.Name, $r.TotalCount)
+                  continue
+              }
+              $detail = ("{0}: {1} discovered, {2} passed, {3} failed, {4} failed container(s), {5} failed block(s)" -f `
+                  $suite.Name, $r.TotalCount, $r.PassedCount, $r.FailedCount, $containers, $blocks)
+              Write-Output $detail
+
+              $reason = ''
+              try {
+                  if ($containers -gt 0) {
+                      $c = @($r.FailedContainers)[0]
+                      foreach ($prop in 'ErrorRecord', 'ErrorMessage', 'DiscoveryError') {
+                          if ($c.PSObject.Properties[$prop] -and $c.$prop) { $reason = ($c.$prop | Out-String); break }
+                      }
+                      if (-not $reason) { $reason = ($c | Out-String) }
+                  }
+                  if (-not $reason -and $r.FailedCount -gt 0) {
+                      $f = @($r.Failed)[0]
+                      foreach ($prop in 'ErrorRecord', 'ErrorMessage') {
+                          if ($f.PSObject.Properties[$prop] -and $f.$prop) { $reason = ($f.$prop | Out-String); break }
+                      }
+                  }
+                  if (-not $reason -and $blocks -gt 0) {
+                      $b = @($r.FailedBlocks)[0]
+                      $reason = ($b | Out-String)
+                  }
+              } catch {
+                  $reason = "could not read the failure detail: $_"
+              }
+              if (-not $reason -and $r.TotalCount -eq 0) { $reason = 'no tests were discovered at all' }
+
+              $reason = ((($reason -replace "\s+", " ").Trim()) -replace "::", ":") -replace "%", "%25"
+              if ($reason.Length -gt 240) { $reason = $reason.Substring(0, 240) }
+              if ($reported -lt 12) {
+                  Write-Output ("::error title=Suite {0}::{1} | {2}" -f $suite.Name, $detail, $reason)
+                  $reported++
+              }
+          }
+          Write-Output ("::notice title=Per-suite diagnosis::{0} of {1} suites healthy; {2} reported" -f `
+              $healthy, $suites.Count, $reported)
 
       - name: Install Python test dependencies
         if: always()
@@ -212,7 +280,7 @@ jobs:
       - name: Annotate pytest failures
         if: always()
         shell: pwsh
-        run: python tools/report_failures.py --junit testResults/pytest-windows.xml --limit 6 --summary
+        run: python tools/report_failures.py --junit testResults/pytest-windows.xml --limit 12 --summary
 
       # Blocking gate: Error-severity findings only, so it stays green while the
       # Warning/Information baseline is still being worked down.
