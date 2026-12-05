@@ -24,7 +24,7 @@ Describe 'Enumerate-DirectoryStack fixture tree' {
 
         $sample.Name | Should -Not -BeNullOrEmpty
         $sample.Attributes | Should -Not -Be $null
-        $sample.LastWriteTimeUtc | Should BeOfType [datetime]
+        $sample.LastWriteTimeUtc | Should -BeOfType [datetime]
         $sample.Entry | Should -Not -Be $null
     }
 }

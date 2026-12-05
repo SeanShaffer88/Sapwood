@@ -149,10 +149,11 @@ def _suite_paths() -> list[Path]:
     return sorted((ROOT / "tests").glob("*.Tests.ps1"))
 
 
-LEGACY_SHOULD = re.compile(
-    r"\bShould\s+(?:Not\s+)?(?:Be|Match|Throw|BeExactly|BeTrue|BeFalse|"
-    r"BeNullOrEmpty|Exist|BeGreaterThan|BeLessThan|Contain)\b"
-)
+# Deliberately not a list of known assertion names. The first migration pass used
+# such a list and missed `Should BeOfType`, which Pester 5 then rejected at run
+# time with "Cannot retrieve the dynamic parameters". Any word after Should that
+# is not a dashed parameter is legacy syntax.
+LEGACY_SHOULD = re.compile(r"\bShould\s+(?!-)[A-Za-z]")
 DASHED_SHOULD = re.compile(r"\bShould\s+-\w+")
 IT_BLOCK = re.compile(r"^\s*It\s+['\"]", re.M)
 # The floor the CI Pester step enforces, so a suite that discovers zero tests
@@ -190,6 +191,97 @@ def test_no_suite_dot_sources_the_product_script_at_file_level():
                     f"{path.name} dot-sources Sapwood.ps1 at file level: "
                     "Pester 5 would define those functions during Discovery only"
                 )
+
+
+# Statements placed directly in a Describe run during Discovery under Pester 5,
+# before any BeforeAll has executed. These are the only ones left, and each is
+# deliberate: `$fixture = $null` is an initializer that BeforeEach overwrites
+# before every test, and PathValidation's probe has to run at Discovery because
+# it feeds a -Skip: expression.
+ALLOWED_DISCOVERY_STATEMENTS = {
+    ("EnumerateSliceStarts.Tests.ps1", "$fixture = $null"),
+    ("SliceRequeueAcceptance.Tests.ps1", "$fixture = $null"),
+    ("WorkerRequeue.Tests.ps1", "$fixture = $null"),
+    ("PathValidation.Tests.ps1", "$uncReachable = Test-Path -LiteralPath '\\\\localhost\\C$\\Windows'"),
+}
+BLOCK_OPEN = re.compile(
+    r"^(?P<ind>\s*)(?P<kw>Describe|Context|It|BeforeAll|BeforeEach|AfterEach|AfterAll|"
+    r"BeforeDiscovery)\b.*\{\s*$"
+)
+BLOCK_CLOSE = re.compile(r"^(?P<ind>\s*)\}")
+HERE_STRING_OPEN = re.compile(r"@['\"]\s*$")
+HERE_STRING_CLOSE = re.compile(r"^['\"]@")
+
+
+def _strip_here_strings(lines: list[str]) -> list[str]:
+    """Blank out here-string bodies so their contents are not parsed as code."""
+    out, inside = [], False
+    for line in lines:
+        if inside:
+            out.append("")
+            if HERE_STRING_CLOSE.match(line):
+                inside = False
+            continue
+        if HERE_STRING_OPEN.search(line.rstrip()):
+            inside = True
+            out.append(line)
+            continue
+        out.append(line)
+    return out
+
+
+def test_no_file_level_code_after_the_first_describe():
+    """The migration moved the header; code *below* it moved too.
+
+    Five suites defined helper functions between Describe blocks. That code runs
+    during Discovery only, so the functions were undefined at Run and the suites
+    failed with CommandNotFoundException on names they define themselves.
+    """
+    for path in _suite_paths():
+        lines = _strip_here_strings(path.read_text(encoding="utf-8").splitlines())
+        first = next((i for i, l in enumerate(lines) if re.match(r"^(Describe|Context)\b", l)), None)
+        if first is None:
+            continue
+        for number, line in enumerate(lines[first + 1:], start=first + 2):
+            if not line or line[0].isspace() or line.startswith("#"):
+                continue
+            assert not re.match(r"^(function\s|\$\w|\$script:\w|\.\s*\()", line), (
+                f"{path.name}:{number} has file-level code after its first Describe: "
+                f"{line.strip()[:60]!r} -- move it into the BeforeAll"
+            )
+
+
+def test_no_unexpected_discovery_phase_statements():
+    """A statement placed directly in a Describe runs before any BeforeAll.
+
+    This is what emptied CsvExportScanMetadata.Tests.ps1: its Describe called a
+    helper at Discovery, the container errored, and the suite reported zero tests
+    -- a pass. Anything new here must be justified in the allowlist.
+    """
+    unexpected = []
+    for path in _suite_paths():
+        lines = _strip_here_strings(path.read_text(encoding="utf-8").splitlines())
+        stack = []
+        for number, line in enumerate(lines, 1):
+            stripped = line.strip()
+            if not stripped or stripped.startswith("#"):
+                continue
+            opened = BLOCK_OPEN.match(line)
+            if opened:
+                stack.append((len(opened.group("ind")), opened.group("kw")))
+                continue
+            closed = BLOCK_CLOSE.match(line)
+            if closed:
+                indent = len(closed.group("ind"))
+                while stack and stack[-1][0] >= indent:
+                    stack.pop()
+                continue
+            if stack and stack[-1][1] in ("Describe", "Context"):
+                if (path.name, stripped) not in ALLOWED_DISCOVERY_STATEMENTS:
+                    unexpected.append(f"{path.name}:{number} {stripped[:60]}")
+    assert not unexpected, (
+        "statements run during Discovery and cannot see BeforeAll: " + "; ".join(unexpected)
+    )
 
 
 def test_discovery_phase_data_stays_at_file_level():

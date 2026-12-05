@@ -75,6 +75,43 @@ def test_guard_compares_resolved_paths_case_insensitively():
     assert "[System.StringComparison]::OrdinalIgnoreCase" in text
 
 
+def test_guard_ignores_an_ending_directory_separator():
+    """GetFullPath keeps a trailing separator, so 'large-tree/' bypassed the guard.
+
+    CI caught this: the generator ran with a trailing slash, the comparison said
+    "not the canonical directory", and the committed golden manifest was
+    rewritten with FileCount 40 -- which then failed FixtureManifest.Tests.ps1
+    later in the same run. Both sides must be trimmed, and a root path must keep
+    its only separator.
+    """
+    text = _generator_text()
+    assert text.count(".TrimEnd(") == 2, "both resolved paths must be trimmed"
+    assert "[System.IO.Path]::DirectorySeparatorChar" in text
+    assert "[System.IO.Path]::AltDirectorySeparatorChar" in text
+    assert text.count("[System.IO.Path]::GetPathRoot(") == 2, (
+        "the root-path guard is what stops 'C:\\' being trimmed to 'C:'"
+    )
+    # Trimming must happen before the comparison, not after.
+    assert text.index(".TrimEnd(") < text.index("[System.StringComparison]::OrdinalIgnoreCase")
+
+    suite = PESTER_TESTS.read_text(encoding="utf-8")
+    assert "'large-tree/'" in suite, "the trailing-slash case must stay covered"
+
+
+def test_the_golden_manifest_values_are_pinned():
+    """An accidental -Force run would rewrite these; fail loudly instead.
+
+    Four suites and a benchmark read this file as the golden 100k total.
+    """
+    manifest = json.loads(GOLDEN_MANIFEST.read_text(encoding="utf-8"))
+    assert manifest == {
+        "logicalTotal": 12599823,
+        "fileCount": 100000,
+        "filesPerDirectory": 500,
+        "generator": "Generate-LargeTree.ps1",
+    }, "the committed golden manifest changed; was the generator run with -Force?"
+
+
 def test_pester_suite_covers_the_guard():
     assert PESTER_TESTS.is_file(), f"Missing Pester suite at {PESTER_TESTS}"
     text = PESTER_TESTS.read_text(encoding="utf-8")

@@ -4,6 +4,20 @@ BeforeAll {
 
     . (Join-Path $repoRoot 'Sapwood.ps1')
     . (Join-Path $fixturesRoot 'Common-FixtureHelpers.ps1')
+
+    function Add-SapwoodAgeBucketFile {
+        param(
+            $Model,
+            [int] $FolderIndex,
+            [long] $ScanStart,
+            [long] $FileUtcTicks,
+            [long] $LogicalBytes
+        )
+
+        Add-SapwoodFolderOwnFileAggregate -Model $Model -FolderIndex $FolderIndex `
+            -LogicalBytes $LogicalBytes -Flags 0x00 `
+            -ScanStartedUtcTicks $ScanStart -FileUtcTicks $FileUtcTicks
+    }
 }
 
 Describe 'compact model age subtree byte lists' {
@@ -81,22 +95,12 @@ Describe 'compact model age subtree byte lists' {
     }
 }
 
-function Add-SapwoodAgeBucketFile {
-    param(
-        $Model,
-        [int] $FolderIndex,
-        [long] $ScanStart,
-        [long] $FileUtcTicks,
-        [long] $LogicalBytes
-    )
-
-    Add-SapwoodFolderOwnFileAggregate -Model $Model -FolderIndex $FolderIndex `
-        -LogicalBytes $LogicalBytes -Flags 0x00 `
-        -ScanStartedUtcTicks $ScanStart -FileUtcTicks $FileUtcTicks
-}
-
 Describe 'age bucket classification and provisional subtree rollup' {
-    [long] $scanStart = 630822816000000000L
+    # Pester 5 runs statements placed directly in a Describe during
+    # Discovery, before any BeforeAll has run, so this setup belongs here.
+    BeforeAll {
+        [long] $scanStart = 630822816000000000L
+    }
 
     It 'places boundary ages in buckets 0 through 3 and ticks 0 in Unknown' {
         $model = New-SapwoodCompactModel -RootFolderName 'C:\scan-root'

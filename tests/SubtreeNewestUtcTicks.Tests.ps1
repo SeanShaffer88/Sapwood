@@ -19,7 +19,11 @@ BeforeAll {
 }
 
 Describe 'FolderSubtreeNewestUtcTicks' {
-    [long] $scanStart = 630822816000000000L
+    # Pester 5 runs statements placed directly in a Describe during
+    # Discovery, before any BeforeAll has run, so this setup belongs here.
+    BeforeAll {
+        [long] $scanStart = 630822816000000000L
+    }
 
     It 'initializes newest ticks on New-SapwoodCompactModel and AddFolder' {
         $model = New-SapwoodCompactModel -RootFolderName 'root'

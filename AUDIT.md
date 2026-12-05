@@ -554,3 +554,55 @@ The pilot's 3 suites and 17 tests are verified by execution on `windows-latest`.
 - `M2.UiSmoke.Tests.ps1` launches `pwsh.exe -STA` and drives WPF, which needs an interactive desktop.
 
 The next CI run reports the real state of the suite for the first time in this repository's history.
+
+---
+
+## 16. The first full run: 381 tests, 353 passing, and four defects it found
+
+Run `47569743116` was the first time the whole suite produced a real result: **Pester 5.9.2 resolved, 381 tests discovered, 353 passed, 25 failed, 71 of 86 suites healthy**. The migration worked for the large majority of suites on the first attempt, and the failures that remained were specific and diagnosable. Four defects, none of them guesses:
+
+### 16.1 `Should BeOfType` survived the migration (my defect)
+
+The dashing pass used an enumerated list of assertion names and `BeOfType` was not on it, so `Enumeration.Tests.ps1:27` kept `Should BeOfType [datetime]` and failed with `Cannot retrieve the dynamic parameters`. One occurrence in 86 files.
+
+The lesson is in the gate rather than the fix: `LEGACY_SHOULD` is now `\bShould\s+(?!-)[A-Za-z]` — *any* word after `Should` that is not a dashed parameter — because an enumerated list can only ever be as complete as the person who wrote it.
+
+### 16.2 File-level code *below* the first `Describe` (my defect)
+
+The migration moved each file's header, defined as everything before the first `Describe`. Five suites define helper functions **between** `Describe` blocks, and that code stayed at file level, where Pester 5 runs it during Discovery only:
+
+| Suite | Function left at file level | CI error |
+| --- | --- | --- |
+| `AgeSubtreeBytes.Tests.ps1` | `Add-SapwoodAgeBucketFile` (L84) | not recognized at L105 |
+| `CompareSnapshots.Tests.ps1` | `Get-SapwoodCsvExportCommentLines` (L128) | not recognized at L200 |
+| `FindTab.Tests.ps1` | `New-FindRowActionsTestModel` (L135) | not recognized at L153 |
+| `FolderTree.Tests.ps1` | `Add-FolderTreeUiFolder` (L113) | not recognized at L180 |
+| `Signing.Tests.ps1` | 9 functions + 1 `$script:` assignment (L48–222) | not reported; suite needs a certificate store |
+
+Each suite failed on a name **it defines itself**, which is the signature of this defect. All 14 groups (175 lines in `Signing.Tests.ps1` alone) are now inside the file-level `BeforeAll`.
+
+### 16.3 Statements placed directly in a `Describe` (pre-existing, and the dangerous kind)
+
+22 statements sat directly inside a `Describe` across 8 suites. Under Pester 4 they shared the test scope; under Pester 5 they run during Discovery, before any `BeforeAll`. Three shapes:
+
+- `CsvExportScanMetadata.Tests.ps1` called `New-CsvExportScanSessionSnapshotFields` and `New-CsvExportScanMetadataCompactLists` at the top of its `Describe`. Both are defined in `BeforeAll`, so the call failed at Discovery, the container errored, and the suite reported **0 discovered, 0 failed** — a green suite that tested nothing. This is exactly the failure mode the 388 floor was added for, and the floor is what surfaced it: 381 discovered against an expected 392.
+- `AgeSubtreeBytes.Tests.ps1` and `SubtreeNewestUtcTicks.Tests.ps1` set `[long] $scanStart = 630822816000000000L` at `Describe` level, so every test using it compared against `$null`.
+- `PathValidation.Tests.ps1` set `$uncLocalAdmin` and `$uncReachable` at `Describe` level. `$uncReachable` feeds `-Skip:`, which Pester evaluates at Discovery, while `$uncLocalAdmin` is read inside the `It` at Run. This one genuinely needs both phases, so the probe stays at block level with the path written out and the value the test body reads is set in `BeforeAll`.
+
+Three `$fixture = $null` initializers (`EnumerateSliceStarts`, `SliceRequeueAcceptance`, `WorkerRequeue`) are also block-level and were deliberately left alone: `BeforeEach` overwrites them before every test and `AfterEach` tolerates them being unset. The pilot proved that shape passes.
+
+`test_no_unexpected_discovery_phase_statements` now walks every suite with an indent-based block tracker, ignoring here-string bodies, and fails on any block-level statement outside a four-entry allowlist. `test_no_file_level_code_after_the_first_describe` covers 16.2. Both were mutation-tested: injecting a file-level function after a `Describe`, a statement into a `Describe`, and a legacy `Should` each produced the expected failure.
+
+### 16.4 The F8 guard was bypassed by a trailing slash (my defect, found by my own test)
+
+`LargeTreeGuard.Tests.ps1` failed 1 of 8, on *refuses the same parameters when the canonical directory is given explicitly*, which passes `Join-Path $fixturesRoot 'large-tree/'`. The guard compared `[System.IO.Path]::GetFullPath()` output on both sides, and `GetFullPath` **keeps an ending directory separator** — which is precisely why .NET added `TrimEndingDirectorySeparator`. So `'…\large-tree\'` never equalled `'…\large-tree'`, the guard concluded it was a scratch directory, and the generator ran.
+
+It then rewrote the committed golden manifest with `FileCount 40`, which is why `FixtureManifest.Tests.ps1` failed in the same run reporting `Expected 100000, but got 40`. Two failures, one cause, and the causal chain is only visible because the per-suite diagnostic ran *after* the full run had already corrupted the fixture.
+
+Both resolved paths are now trimmed of ending separators, with a `GetPathRoot` length check so a root path (`C:\` or `/`) keeps its only separator. `test_guard_ignores_an_ending_directory_separator` requires two `TrimEnd` calls, two `GetPathRoot` calls, both separator characters, trimming before the comparison, and that the trailing-slash case stays covered in the Pester suite. `test_the_golden_manifest_values_are_pinned` pins the manifest's exact contents, so an accidental `-Force` run fails a gate instead of quietly changing the golden total that four suites and a benchmark read.
+
+The committed manifest in the repository was never affected — CI runs on an ephemeral checkout — but the guard that exists to protect it had a hole, and a test written for F8 is what found it.
+
+### Remaining failures to triage
+
+`PathReconstruction.Tests.ps1:87` expects `{ Get-FolderPath -Model $model -Index 3 }` to `Should -Throw 'out of range'` and no matching exception arrived. Unlike the four defects above, this one is not explained by migration mechanics: it is either a genuine behavioural difference or a test that was never run. It is the next thing to look at, along with whatever the 12-slot annotation cap hid — 25 tests failed and the diagnosis step reported 12 suites, so 3 unhealthy suites were not named.

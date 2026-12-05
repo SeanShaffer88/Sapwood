@@ -19,6 +19,40 @@ BeforeAll {
         $model.FolderChildFolderStartIndices[$mid] = $leaf
         return $model
     }
+
+    function Add-FolderTreeUiFolder {
+        param(
+            $ModelLists,
+            [string] $Name,
+            [int] $ParentIndex
+        )
+
+        $index = $ModelLists.FolderNames.Count
+        $null = $ModelLists.FolderNames.Add($Name)
+        $null = $ModelLists.FolderParentIndices.Add($ParentIndex)
+        $null = $ModelLists.FolderOwnLogicalBytes.Add([long]0)
+        $null = $ModelLists.FolderSubtreeLogicalBytes.Add([long]0)
+        $null = $ModelLists.FolderOwnFileCounts.Add(0)
+        $null = $ModelLists.FolderOwnFileStartIndices.Add(0)
+        $null = $ModelLists.FolderChildFolderStartIndices.Add(0)
+        $null = $ModelLists.FolderChildFolderCounts.Add(0)
+        $null = $ModelLists.FolderSubtreeFileCounts.Add(0)
+        $null = $ModelLists.FolderSubtreeFolderCounts.Add(0)
+        $null = $ModelLists.FolderCompressedSparseCounts.Add(0)
+        $null = $ModelLists.FolderStatusBytes.Add([byte]0)
+        $null = $ModelLists.FolderAgeSubtreeBytes0.Add([long]0)
+        $null = $ModelLists.FolderAgeSubtreeBytes1.Add([long]0)
+        $null = $ModelLists.FolderAgeSubtreeBytes2.Add([long]0)
+        $null = $ModelLists.FolderAgeSubtreeBytes3.Add([long]0)
+        $null = $ModelLists.FolderAgeSubtreeBytesUnknown.Add([long]0)
+        $null = $ModelLists.FolderSubtreeNewestUtcTicks.Add([long]0)
+        if ([int]$ModelLists.FolderChildFolderCounts[$ParentIndex] -eq 0) {
+            $ModelLists.FolderChildFolderStartIndices[$ParentIndex] = $index
+        }
+
+        $ModelLists.FolderChildFolderCounts[$ParentIndex] = [int]$ModelLists.FolderChildFolderCounts[$ParentIndex] + 1
+        return $index
+    }
 }
 
 Describe 'Folder tree lazy expansion' {
@@ -108,40 +142,6 @@ Describe 'Folder tree lazy expansion' {
 
         $realChildren | Should -Be ($cap + 1)
     }
-}
-
-function Add-FolderTreeUiFolder {
-    param(
-        $ModelLists,
-        [string] $Name,
-        [int] $ParentIndex
-    )
-
-    $index = $ModelLists.FolderNames.Count
-    $null = $ModelLists.FolderNames.Add($Name)
-    $null = $ModelLists.FolderParentIndices.Add($ParentIndex)
-    $null = $ModelLists.FolderOwnLogicalBytes.Add([long]0)
-    $null = $ModelLists.FolderSubtreeLogicalBytes.Add([long]0)
-    $null = $ModelLists.FolderOwnFileCounts.Add(0)
-    $null = $ModelLists.FolderOwnFileStartIndices.Add(0)
-    $null = $ModelLists.FolderChildFolderStartIndices.Add(0)
-    $null = $ModelLists.FolderChildFolderCounts.Add(0)
-    $null = $ModelLists.FolderSubtreeFileCounts.Add(0)
-    $null = $ModelLists.FolderSubtreeFolderCounts.Add(0)
-    $null = $ModelLists.FolderCompressedSparseCounts.Add(0)
-    $null = $ModelLists.FolderStatusBytes.Add([byte]0)
-    $null = $ModelLists.FolderAgeSubtreeBytes0.Add([long]0)
-    $null = $ModelLists.FolderAgeSubtreeBytes1.Add([long]0)
-    $null = $ModelLists.FolderAgeSubtreeBytes2.Add([long]0)
-    $null = $ModelLists.FolderAgeSubtreeBytes3.Add([long]0)
-    $null = $ModelLists.FolderAgeSubtreeBytesUnknown.Add([long]0)
-    $null = $ModelLists.FolderSubtreeNewestUtcTicks.Add([long]0)
-    if ([int]$ModelLists.FolderChildFolderCounts[$ParentIndex] -eq 0) {
-        $ModelLists.FolderChildFolderStartIndices[$ParentIndex] = $index
-    }
-
-    $ModelLists.FolderChildFolderCounts[$ParentIndex] = [int]$ModelLists.FolderChildFolderCounts[$ParentIndex] + 1
-    return $index
 }
 
 Describe 'Folder tree live refresh during a scan' {

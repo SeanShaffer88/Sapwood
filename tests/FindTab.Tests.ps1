@@ -66,6 +66,21 @@ BeforeAll {
 
         return $names
     }
+
+    function New-FindRowActionsTestModel {
+        $model = New-SapwoodCompactModel -RootFolderName 'C:\ScanRoot'
+        $dataIndex = AddFolder -Model $model -Name 'data' -ParentIndex 0
+        $model.FolderChildFolderStartIndices[0] = $dataIndex
+        $model.FolderOwnFileStartIndices[$dataIndex] = 0
+        $model.FolderSubtreeLogicalBytes[0] = [long]500
+        $model.FolderSubtreeLogicalBytes[$dataIndex] = [long]500
+
+        $null = AddFile -Model $model -Name 'needle.txt' -ParentFolderIndex $dataIndex `
+            -LogicalBytes ([long]500) -AllocatedBytes $script:SapwoodAllocatedBytesUnknown `
+            -UtcTicks ([long]1) -Flags ([byte]0)
+
+        return $model
+    }
 }
 
 Describe 'Find tab substring search' {
@@ -130,21 +145,6 @@ Describe 'Find tab substring search' {
         @(Get-FindGridNames -Grid $grid).Count | Should -Be $script:SapwoodFindMaxResults
         (@(Get-FindGridNames -Grid $grid) -contains 'hit-extra.log') | Should -Be $false
     }
-}
-
-function New-FindRowActionsTestModel {
-    $model = New-SapwoodCompactModel -RootFolderName 'C:\ScanRoot'
-    $dataIndex = AddFolder -Model $model -Name 'data' -ParentIndex 0
-    $model.FolderChildFolderStartIndices[0] = $dataIndex
-    $model.FolderOwnFileStartIndices[$dataIndex] = 0
-    $model.FolderSubtreeLogicalBytes[0] = [long]500
-    $model.FolderSubtreeLogicalBytes[$dataIndex] = [long]500
-
-    $null = AddFile -Model $model -Name 'needle.txt' -ParentFolderIndex $dataIndex `
-        -LogicalBytes ([long]500) -AllocatedBytes $script:SapwoodAllocatedBytesUnknown `
-        -UtcTicks ([long]1) -Flags ([byte]0)
-
-    return $model
 }
 
 Describe 'Find row actions and export' {

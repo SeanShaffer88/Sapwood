@@ -67,6 +67,16 @@ BeforeAll {
             AllocationCapability = 'Unavailable'
         }
     }
+
+    function Get-SapwoodCsvExportCommentLines {
+        param(
+            [Parameter(Mandatory)]
+            [string] $Path
+        )
+
+        $text = [System.IO.File]::ReadAllText($Path, [System.Text.UTF8Encoding]::new($true))
+        return @($text -split "`r`n" | Where-Object { $_ -and $_.StartsWith('#') })
+    }
 }
 
 Describe 'Get-SapwoodCompareFolderRows' {
@@ -123,16 +133,6 @@ Describe 'Get-SapwoodCompareFolderRows' {
         (Select-SapwoodCompareFolderRows -Rows $rows -IncludeUnchanged $false).Count | Should -Be 1
         (Select-SapwoodCompareFolderRows -Rows $rows -IncludeUnchanged $true).Count | Should -Be 2
     }
-}
-
-function Get-SapwoodCsvExportCommentLines {
-    param(
-        [Parameter(Mandatory)]
-        [string] $Path
-    )
-
-    $text = [System.IO.File]::ReadAllText($Path, [System.Text.UTF8Encoding]::new($true))
-    return @($text -split "`r`n" | Where-Object { $_ -and $_.StartsWith('#') })
 }
 
 Describe 'Get-SapwoodCompareExtensionRows' {

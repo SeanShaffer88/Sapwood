@@ -37,8 +37,29 @@ $canonicalFixtureDir = Join-Path $PSScriptRoot 'large-tree'
 [int] $committedFileCount = 100000
 [int] $committedFilesPerDirectory = 500
 
+# GetFullPath keeps an ending directory separator, so 'large-tree/' and
+# 'large-tree' would compare unequal and this guard would be bypassed. That is
+# not hypothetical: CI ran the generator with a trailing slash, the guard did not
+# fire, and the committed golden manifest was rewritten with FileCount 40 --
+# which then failed FixtureManifest.Tests.ps1 later in the same run. Trim the
+# separator on both sides, except for a root path ('C:\' or '/'), whose only
+# separator has to survive.
 [string] $resolvedOutputDirectory = [System.IO.Path]::GetFullPath($OutputDirectory)
+if ($resolvedOutputDirectory.Length -gt [System.IO.Path]::GetPathRoot($resolvedOutputDirectory).Length) {
+    $resolvedOutputDirectory = $resolvedOutputDirectory.TrimEnd(
+        [System.IO.Path]::DirectorySeparatorChar,
+        [System.IO.Path]::AltDirectorySeparatorChar
+    )
+}
+
 [string] $resolvedCanonicalDirectory = [System.IO.Path]::GetFullPath($canonicalFixtureDir)
+if ($resolvedCanonicalDirectory.Length -gt [System.IO.Path]::GetPathRoot($resolvedCanonicalDirectory).Length) {
+    $resolvedCanonicalDirectory = $resolvedCanonicalDirectory.TrimEnd(
+        [System.IO.Path]::DirectorySeparatorChar,
+        [System.IO.Path]::AltDirectorySeparatorChar
+    )
+}
+
 [bool] $isCanonicalDirectory = [string]::Equals(
     $resolvedOutputDirectory,
     $resolvedCanonicalDirectory,

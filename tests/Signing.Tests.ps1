@@ -1,6 +1,182 @@
 BeforeAll {
     $repoRoot = Split-Path -Parent $PSScriptRoot
     $docPath = Join-Path $repoRoot 'docs/signing.md'
+
+    $script:SapwoodSigningTestCertSubjectPrefix = 'CN=Sapwood-Pester-Test-'
+
+    function Test-SapwoodSigningIntegrationHostReady {
+        if (-not $IsWindows) {
+            return $false
+        }
+
+        if ([version]$PSVersionTable.PSVersion -lt [version]'7.4') {
+            return $false
+        }
+
+        if (-not (Get-Command -Name New-SelfSignedCertificate -ErrorAction SilentlyContinue)) {
+            return $false
+        }
+
+        return $true
+    }
+
+    function Get-SapwoodSigningTestPwshPath {
+        $currentPwsh = Join-Path $PSHOME 'pwsh.exe'
+        if ($PSVersionTable.PSEdition -eq 'Core' -and (Test-Path -LiteralPath $currentPwsh)) {
+            return $currentPwsh
+        }
+
+        $programFilesPwsh = Join-Path ${env:ProgramFiles} 'PowerShell\7\pwsh.exe'
+        if (Test-Path -LiteralPath $programFilesPwsh) {
+            return $programFilesPwsh
+        }
+
+        return $null
+    }
+
+    function New-SapwoodSigningTestCodeSigningCertificate {
+        $subject = "$script:SapwoodSigningTestCertSubjectPrefix$([guid]::NewGuid())"
+        return New-SelfSignedCertificate `
+            -Type CodeSigningCert `
+            -Subject $subject `
+            -CertStoreLocation Cert:\CurrentUser\My `
+            -HashAlgorithm SHA256 `
+            -KeyExportPolicy Exportable `
+            -NotAfter (Get-Date).AddHours(2)
+    }
+
+    function Invoke-SapwoodSigningTestCertutil {
+        param(
+            [Parameter(Mandatory)]
+            [string[]] $ArgumentList
+        )
+
+        $certutil = Join-Path $env:SystemRoot 'System32\certutil.exe'
+        if (-not (Test-Path -LiteralPath $certutil)) {
+            throw "certutil.exe was not found at $certutil"
+        }
+
+        # certutil inherits the caller console. On the orchestrator's console that
+        # opens the root-install consent dialog. A windowless process still updates
+        # the user root store and returns immediately.
+        $quoted = foreach ($argument in $ArgumentList) {
+            if ($argument -match '[\s"]') {
+                '"' + ($argument -replace '"', '\"') + '"'
+            }
+            else {
+                $argument
+            }
+        }
+        $startInfo = New-Object System.Diagnostics.ProcessStartInfo
+        $startInfo.FileName = $certutil
+        $startInfo.Arguments = ($quoted -join ' ')
+        $startInfo.UseShellExecute = $false
+        $startInfo.CreateNoWindow = $true
+        $startInfo.RedirectStandardOutput = $true
+        $startInfo.RedirectStandardError = $true
+        $process = [System.Diagnostics.Process]::Start($startInfo)
+        $stdout = $process.StandardOutput.ReadToEndAsync()
+        $stderr = $process.StandardError.ReadToEndAsync()
+        if (-not $process.WaitForExit(30000)) {
+            try { $process.Kill() } catch { }
+            throw "certutil $($ArgumentList -join ' ') did not exit within 30 seconds."
+        }
+        $process.WaitForExit()
+        $output = $stdout.GetAwaiter().GetResult() + $stderr.GetAwaiter().GetResult()
+        if ($process.ExitCode -ne 0) {
+            throw "certutil $($ArgumentList -join ' ') exited $($process.ExitCode). $output"
+        }
+    }
+
+    function Add-SapwoodSigningTestRootCertificate {
+        param(
+            [Parameter(Mandatory)]
+            [System.Security.Cryptography.X509Certificates.X509Certificate2] $Certificate
+        )
+
+        # X509Store.Add on CurrentUser\Root opens a modal consent dialog. certutil
+        # does too when it inherits a console. Invoke-SapwoodSigningTestCertutil
+        # runs it windowless, which updates the protected-root list without prompting.
+        $cerPath = Join-Path ([System.IO.Path]::GetTempPath()) ("Sapwood-SigningTest-{0}.cer" -f $Certificate.Thumbprint)
+        try {
+            [System.IO.File]::WriteAllBytes($cerPath, $Certificate.RawData)
+            Invoke-SapwoodSigningTestCertutil -ArgumentList @('-f', '-user', '-addstore', 'Root', $cerPath)
+        }
+        finally {
+            if (Test-Path -LiteralPath $cerPath) {
+                Remove-Item -LiteralPath $cerPath -Force -ErrorAction SilentlyContinue
+            }
+        }
+    }
+
+    function Remove-SapwoodSigningTestRootCertificate {
+        param(
+            [Parameter(Mandatory)]
+            [string] $Thumbprint
+        )
+
+        $normalized = ($Thumbprint -replace '\s', '').ToUpperInvariant()
+        # certutil -delstore and X509Store.Remove both ask "Do you want to DELETE"
+        # on an interactive desktop and block until someone clicks. The user root
+        # store is this registry key; removing it drops the cert with no dialog.
+        $regPath = "HKCU:\Software\Microsoft\SystemCertificates\Root\Certificates\$normalized"
+        if (Test-Path -LiteralPath $regPath) {
+            Remove-Item -LiteralPath $regPath -Force
+        }
+    }
+
+    function Add-SapwoodSigningTestCertificateTrust {
+        param(
+            [Parameter(Mandatory)]
+            [System.Security.Cryptography.X509Certificates.X509Certificate2] $Certificate
+        )
+
+        $store = New-Object System.Security.Cryptography.X509Certificates.X509Store(
+            'TrustedPublisher',
+            [System.Security.Cryptography.X509Certificates.StoreLocation]::CurrentUser
+        )
+        try {
+            $store.Open([System.Security.Cryptography.X509Certificates.OpenFlags]::ReadWrite)
+            $store.Add($Certificate)
+        }
+        finally {
+            $store.Close()
+        }
+
+        Add-SapwoodSigningTestRootCertificate -Certificate $Certificate
+    }
+
+    function Remove-SapwoodSigningTestCertificateByThumbprint {
+        param(
+            [Parameter(Mandatory)]
+            [string] $Thumbprint
+        )
+
+        foreach ($location in @('My', 'TrustedPublisher', 'Root')) {
+            $path = "Cert:\CurrentUser\$location\$Thumbprint"
+            if (-not (Test-Path -LiteralPath $path)) {
+                continue
+            }
+
+            if ($location -eq 'Root') {
+                Remove-SapwoodSigningTestRootCertificate -Thumbprint $Thumbprint
+                continue
+            }
+
+            Remove-Item -LiteralPath $path -Force
+        }
+    }
+
+    function Remove-SapwoodSigningTestCertificates {
+        foreach ($location in @('My', 'TrustedPublisher', 'Root')) {
+            $searchPath = "Cert:\CurrentUser\$location"
+            Get-ChildItem -Path $searchPath -ErrorAction SilentlyContinue |
+                Where-Object { $_.Subject -like "$script:SapwoodSigningTestCertSubjectPrefix*" } |
+                ForEach-Object {
+                    Remove-SapwoodSigningTestCertificateByThumbprint -Thumbprint $_.Thumbprint
+                }
+        }
+    }
 }
 
 Describe 'Signing documentation' {
@@ -42,182 +218,6 @@ Describe 'Signing documentation' {
         $plain = (Get-Content -LiteralPath $docPath -Raw) -replace '\*', ''
         $plain | Should -Match '(?i)does not sign itself'
         $plain | Should -Match '(?i)does not write to its own path'
-    }
-}
-
-$script:SapwoodSigningTestCertSubjectPrefix = 'CN=Sapwood-Pester-Test-'
-
-function Test-SapwoodSigningIntegrationHostReady {
-    if (-not $IsWindows) {
-        return $false
-    }
-
-    if ([version]$PSVersionTable.PSVersion -lt [version]'7.4') {
-        return $false
-    }
-
-    if (-not (Get-Command -Name New-SelfSignedCertificate -ErrorAction SilentlyContinue)) {
-        return $false
-    }
-
-    return $true
-}
-
-function Get-SapwoodSigningTestPwshPath {
-    $currentPwsh = Join-Path $PSHOME 'pwsh.exe'
-    if ($PSVersionTable.PSEdition -eq 'Core' -and (Test-Path -LiteralPath $currentPwsh)) {
-        return $currentPwsh
-    }
-
-    $programFilesPwsh = Join-Path ${env:ProgramFiles} 'PowerShell\7\pwsh.exe'
-    if (Test-Path -LiteralPath $programFilesPwsh) {
-        return $programFilesPwsh
-    }
-
-    return $null
-}
-
-function New-SapwoodSigningTestCodeSigningCertificate {
-    $subject = "$script:SapwoodSigningTestCertSubjectPrefix$([guid]::NewGuid())"
-    return New-SelfSignedCertificate `
-        -Type CodeSigningCert `
-        -Subject $subject `
-        -CertStoreLocation Cert:\CurrentUser\My `
-        -HashAlgorithm SHA256 `
-        -KeyExportPolicy Exportable `
-        -NotAfter (Get-Date).AddHours(2)
-}
-
-function Invoke-SapwoodSigningTestCertutil {
-    param(
-        [Parameter(Mandatory)]
-        [string[]] $ArgumentList
-    )
-
-    $certutil = Join-Path $env:SystemRoot 'System32\certutil.exe'
-    if (-not (Test-Path -LiteralPath $certutil)) {
-        throw "certutil.exe was not found at $certutil"
-    }
-
-    # certutil inherits the caller console. On the orchestrator's console that
-    # opens the root-install consent dialog. A windowless process still updates
-    # the user root store and returns immediately.
-    $quoted = foreach ($argument in $ArgumentList) {
-        if ($argument -match '[\s"]') {
-            '"' + ($argument -replace '"', '\"') + '"'
-        }
-        else {
-            $argument
-        }
-    }
-    $startInfo = New-Object System.Diagnostics.ProcessStartInfo
-    $startInfo.FileName = $certutil
-    $startInfo.Arguments = ($quoted -join ' ')
-    $startInfo.UseShellExecute = $false
-    $startInfo.CreateNoWindow = $true
-    $startInfo.RedirectStandardOutput = $true
-    $startInfo.RedirectStandardError = $true
-    $process = [System.Diagnostics.Process]::Start($startInfo)
-    $stdout = $process.StandardOutput.ReadToEndAsync()
-    $stderr = $process.StandardError.ReadToEndAsync()
-    if (-not $process.WaitForExit(30000)) {
-        try { $process.Kill() } catch { }
-        throw "certutil $($ArgumentList -join ' ') did not exit within 30 seconds."
-    }
-    $process.WaitForExit()
-    $output = $stdout.GetAwaiter().GetResult() + $stderr.GetAwaiter().GetResult()
-    if ($process.ExitCode -ne 0) {
-        throw "certutil $($ArgumentList -join ' ') exited $($process.ExitCode). $output"
-    }
-}
-
-function Add-SapwoodSigningTestRootCertificate {
-    param(
-        [Parameter(Mandatory)]
-        [System.Security.Cryptography.X509Certificates.X509Certificate2] $Certificate
-    )
-
-    # X509Store.Add on CurrentUser\Root opens a modal consent dialog. certutil
-    # does too when it inherits a console. Invoke-SapwoodSigningTestCertutil
-    # runs it windowless, which updates the protected-root list without prompting.
-    $cerPath = Join-Path ([System.IO.Path]::GetTempPath()) ("Sapwood-SigningTest-{0}.cer" -f $Certificate.Thumbprint)
-    try {
-        [System.IO.File]::WriteAllBytes($cerPath, $Certificate.RawData)
-        Invoke-SapwoodSigningTestCertutil -ArgumentList @('-f', '-user', '-addstore', 'Root', $cerPath)
-    }
-    finally {
-        if (Test-Path -LiteralPath $cerPath) {
-            Remove-Item -LiteralPath $cerPath -Force -ErrorAction SilentlyContinue
-        }
-    }
-}
-
-function Remove-SapwoodSigningTestRootCertificate {
-    param(
-        [Parameter(Mandatory)]
-        [string] $Thumbprint
-    )
-
-    $normalized = ($Thumbprint -replace '\s', '').ToUpperInvariant()
-    # certutil -delstore and X509Store.Remove both ask "Do you want to DELETE"
-    # on an interactive desktop and block until someone clicks. The user root
-    # store is this registry key; removing it drops the cert with no dialog.
-    $regPath = "HKCU:\Software\Microsoft\SystemCertificates\Root\Certificates\$normalized"
-    if (Test-Path -LiteralPath $regPath) {
-        Remove-Item -LiteralPath $regPath -Force
-    }
-}
-
-function Add-SapwoodSigningTestCertificateTrust {
-    param(
-        [Parameter(Mandatory)]
-        [System.Security.Cryptography.X509Certificates.X509Certificate2] $Certificate
-    )
-
-    $store = New-Object System.Security.Cryptography.X509Certificates.X509Store(
-        'TrustedPublisher',
-        [System.Security.Cryptography.X509Certificates.StoreLocation]::CurrentUser
-    )
-    try {
-        $store.Open([System.Security.Cryptography.X509Certificates.OpenFlags]::ReadWrite)
-        $store.Add($Certificate)
-    }
-    finally {
-        $store.Close()
-    }
-
-    Add-SapwoodSigningTestRootCertificate -Certificate $Certificate
-}
-
-function Remove-SapwoodSigningTestCertificateByThumbprint {
-    param(
-        [Parameter(Mandatory)]
-        [string] $Thumbprint
-    )
-
-    foreach ($location in @('My', 'TrustedPublisher', 'Root')) {
-        $path = "Cert:\CurrentUser\$location\$Thumbprint"
-        if (-not (Test-Path -LiteralPath $path)) {
-            continue
-        }
-
-        if ($location -eq 'Root') {
-            Remove-SapwoodSigningTestRootCertificate -Thumbprint $Thumbprint
-            continue
-        }
-
-        Remove-Item -LiteralPath $path -Force
-    }
-}
-
-function Remove-SapwoodSigningTestCertificates {
-    foreach ($location in @('My', 'TrustedPublisher', 'Root')) {
-        $searchPath = "Cert:\CurrentUser\$location"
-        Get-ChildItem -Path $searchPath -ErrorAction SilentlyContinue |
-            Where-Object { $_.Subject -like "$script:SapwoodSigningTestCertSubjectPrefix*" } |
-            ForEach-Object {
-                Remove-SapwoodSigningTestCertificateByThumbprint -Thumbprint $_.Thumbprint
-            }
     }
 }
 

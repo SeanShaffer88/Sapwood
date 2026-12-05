@@ -93,8 +93,15 @@ Describe 'Invoke-SapwoodValidateScanRoot UNC' {
         $result.NormalizedPath | Should -Be '\\fileserver\share\scans'
     }
 
-    $uncLocalAdmin = '\\localhost\C$\Windows'
-    $uncReachable = Test-Path -LiteralPath $uncLocalAdmin
+    # This test needs a value in both Pester 5 phases. -Skip: is evaluated during
+    # Discovery, so the reachability probe has to stay at block level with the path
+    # written out; the It body runs later, where only BeforeAll has executed.
+    $uncReachable = Test-Path -LiteralPath '\\localhost\C$\Windows'
+
+    BeforeAll {
+        $uncLocalAdmin = '\\localhost\C$\Windows'
+    }
+
     It 'accepts a reachable localhost admin UNC when available' -Skip:(-not $uncReachable) {
         $result = Invoke-SapwoodValidateScanRoot -RootPath $uncLocalAdmin
         $result.IsValid | Should -Be $true

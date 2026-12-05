@@ -89,22 +89,26 @@ BeforeAll {
 }
 
 Describe 'CSV export scan identity and UTC clock preamble' {
-    $session = New-CsvExportScanSessionSnapshotFields
-    $lists = New-CsvExportScanMetadataCompactLists
-    $common = @{
-        ScanState                  = $script:SapwoodScanState_Completed
-        ScanId                     = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa'
-        RootPath                   = 'C:\ExportFixture'
-        SelectedFolderIndex        = 0
-        SelectedFolderPath         = 'C:\ExportFixture'
-        UiModelLists               = $lists
-        HeapFileIndices            = @()
-        UiIssueSamples             = [System.Collections.Generic.List[hashtable]]::new()
-        IsIssuesSampleTruncated    = $false
-        AllocationCapabilityStatus = 'Unavailable'
-        IsPartialResults           = $false
-        ExportTimestampUtcTicks    = $session.ScanStartedUtcTicks
-    } + $session
+    # Pester 5 runs statements placed directly in a Describe during
+    # Discovery, before any BeforeAll has run, so this setup belongs here.
+    BeforeAll {
+        $session = New-CsvExportScanSessionSnapshotFields
+        $lists = New-CsvExportScanMetadataCompactLists
+        $common = @{
+            ScanState                  = $script:SapwoodScanState_Completed
+            ScanId                     = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa'
+            RootPath                   = 'C:\ExportFixture'
+            SelectedFolderIndex        = 0
+            SelectedFolderPath         = 'C:\ExportFixture'
+            UiModelLists               = $lists
+            HeapFileIndices            = @()
+            UiIssueSamples             = [System.Collections.Generic.List[hashtable]]::new()
+            IsIssuesSampleTruncated    = $false
+            AllocationCapabilityStatus = 'Unavailable'
+            IsPartialResults           = $false
+            ExportTimestampUtcTicks    = $session.ScanStartedUtcTicks
+        } + $session
+    }
 
     It 'includes ScanIdentity and UTC clocks for CurrentView:FolderDetails' {
         $snapshot = $common + @{
