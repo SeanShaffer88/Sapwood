@@ -10,33 +10,18 @@ accepted `-FileCount` up to 2,000,000 and wrote that manifest unconditionally.
 from __future__ import annotations
 
 import json
-import os
-import shutil
 import subprocess
 from pathlib import Path
 
 import pytest
+
+import pwsh_host
 
 ROOT = Path(__file__).resolve().parents[1]
 FIXTURES = ROOT / "tests" / "fixtures"
 GENERATOR = FIXTURES / "Generate-LargeTree.ps1"
 GOLDEN_MANIFEST = FIXTURES / "large-tree" / "expected-logical.json"
 PESTER_TESTS = ROOT / "tests" / "LargeTreeGuard.Tests.ps1"
-
-
-def _resolve_powershell() -> Path | None:
-    for candidate in (
-        shutil.which("pwsh"),
-        os.path.join(os.environ.get("ProgramFiles", r"C:\Program Files"), "PowerShell", "7", "pwsh.exe"),
-        shutil.which("powershell"),
-        shutil.which("powershell.exe"),
-    ):
-        if not candidate:
-            continue
-        path = Path(candidate)
-        if path.is_file():
-            return path
-    return None
 
 
 def _generator_text() -> str:
@@ -130,7 +115,7 @@ def test_scratch_directories_are_ignored():
 
 
 def test_pester_large_tree_guard_suite():
-    ps = _resolve_powershell()
+    ps = pwsh_host.resolve_powershell(pwsh_host.POLICY_ANY_SHELL_NO_SYSTEM32)
     if ps is None:
         pytest.skip("PowerShell 7.4+ (pwsh) is required for the generator guard suite")
 

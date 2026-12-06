@@ -2,52 +2,16 @@
 
 from __future__ import annotations
 
-import os
-import shutil
 import subprocess
 from pathlib import Path
 
 import pytest
 
+import pwsh_host
+
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "Sapwood.ps1"
 PESTER_TESTS = ROOT / "tests" / "Enumeration.Tests.ps1"
-
-
-def _resolve_powershell(min_major: int = 7, min_minor: int = 4) -> Path | None:
-    candidates = (
-        shutil.which("pwsh"),
-        os.path.join(os.environ.get("ProgramFiles", r"C:\Program Files"), "PowerShell", "7", "pwsh.exe"),
-        os.path.join(
-            os.environ.get("ProgramFiles", r"C:\Program Files"),
-            "PowerShell",
-            "7-preview",
-            "pwsh.exe",
-        ),
-    )
-    for candidate in candidates:
-        if not candidate:
-            continue
-        path = Path(candidate)
-        if not path.is_file():
-            continue
-        version_cmd = (
-            f"$v = $PSVersionTable.PSVersion; "
-            f"if ($v.Major -gt {min_major} -or "
-            f"($v.Major -eq {min_major} -and $v.Minor -ge {min_minor})) {{ exit 0 }} "
-            "else { exit 1 }"
-        )
-        probe = subprocess.run(
-            [str(path), "-NoProfile", "-Command", version_cmd],
-            cwd=ROOT,
-            capture_output=True,
-            text=True,
-            timeout=30,
-            check=False,
-        )
-        if probe.returncode == 0:
-            return path
-    return None
 
 
 @pytest.fixture(scope="module")
@@ -61,7 +25,7 @@ def test_enumerate_directory_stack_function_present(script_text: str):
 
 
 def test_pester_enumeration_suite():
-    ps = _resolve_powershell()
+    ps = pwsh_host.resolve_powershell(pwsh_host.POLICY_PRODUCT_ALLOW_PREVIEW)
     if ps is None:
         pytest.skip("PowerShell 7.4+ (pwsh) is required for EnumerationOptions tests")
 

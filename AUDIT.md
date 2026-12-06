@@ -808,3 +808,48 @@ Both git commands were probed against a deliberately dirtied tree to confirm the
 **Consolidating the 86 copies of `_resolve_powershell` into a shared helper.** Measured first: 88 files define a resolver in **four** distinct shapes — 69 accept only `pwsh` 7.4+, 14 also accept Windows PowerShell 5.1 (`powershell`, `powershell.exe`), and two files differ from each of those. The two policies are not interchangeable: a bridge that accepts 5.1 does so because it only checks structure, and one that requires 7.4 would fail on a host the product refuses to run on. A shared helper has to express both, and getting that wrong does not fail loudly — it makes `_resolve_powershell()` return `None`, the bridge **skips**, and CI loses coverage while reporting green. That is the F19 failure mode, imported into 88 files at once. It is worth doing as its own change, with the accepted-host set per file diffed before and after, and with the pytest pass/skip split on Windows compared across two runs.
 
 Also still open: F9 (21 empty `catch {}` blocks, Info) and the 443-finding PSScriptAnalyzer baseline, which stays report-only until it is worked down.
+
+---
+
+## 22. Consolidating the 89 resolver copies, measured before and after
+
+Section 21 left one item open with a reason: 89 bridges each carried their own `_resolve_powershell`, in four shapes, and getting a shared version wrong does not fail — it returns `None`, the bridge **skips**, and CI reports green. The way to make that safe is to publish the number that would move, first.
+
+### The instrument, and the baseline it produced
+
+`tools/report_failures.py` gained `--totals-title`, which reads the JUnit report's `testsuite` attributes and emits `::notice title=pytest totals::N collected, M passed, K skipped, F failed`. It is emitted *before* the tool's "no failures recorded" early return, because the green run is the only case that matters here: a failure count cannot show a bridge that stopped executing. The flag is opt-in so the Pester step, which already publishes its own totals, does not emit a second annotation. Sums the `testsuite` elements rather than reading the `testsuites` root as well — pytest writes one suite, Pester writes one per `Describe`, and reading both would double-count.
+
+Baseline, run `47587443781` on `windows-latest`:
+
+```
+[notice] pytest totals: 347 collected, 347 passed, 0 skipped, 0 failed
+```
+
+**Zero skips on Windows.** Every bridge found a host and executed, which is F2's resolution stated as a number. Any policy narrowed by this consolidation shows up as a non-zero skip count against that baseline — on the same day, in the same annotation, rather than as an inference months later.
+
+### What was actually there
+
+89 files, 4 shapes, and **all 107 call sites argument-free** — so the `min_major`/`min_minor` parameters were decoration and the real variation was the candidate list and whether the host is asked its version:
+
+| Policy | Files | Candidates | Probed |
+| --- | --- | --- | --- |
+| `POLICY_PRODUCT` | 70 | `pwsh` on PATH, `%ProgramFiles%\PowerShell\7\pwsh.exe` | yes, ≥ 7.4 |
+| `POLICY_PRODUCT_ALLOW_PREVIEW` | 3 | the above plus `7-preview\pwsh.exe` | yes, ≥ 7.4 |
+| `POLICY_ANY_SHELL` | 14 | `pwsh`, PF 7, `powershell`, `powershell.exe`, absolute System32 path | no |
+| `POLICY_ANY_SHELL_NO_SYSTEM32` | 2 | the same without the System32 fallback | no |
+
+The split is not arbitrary. A bridge that runs the product or a Pester suite needs 7.4+, because Preflight exits on an older host, WPF is absent from Windows PowerShell 5.1, and the suites are written for Pester 5. A bridge that only reads `Sapwood.ps1` as text or checks a parse tree does not care which shell answers. `test_task05_preflight.py` is the one file that needs both, and keeps both: `resolve_powershell(POLICY_PRODUCT_ALLOW_PREVIEW) or resolve_powershell(POLICY_ANY_SHELL)`.
+
+### The shared module
+
+`tests/pwsh_host.py` exposes the four policies as named constants, `host_candidates(policy)` separately from `resolve_powershell(policy, …)`, and `readable()` for stripping Pester's ANSI colour (two copies of that helper existed as well). Splitting the candidate list out matters: the order decides what a machine with several shells actually runs, and it can now be asserted without spawning a process.
+
+One behaviour is deliberately better than the copies it replaced. They called `subprocess.run` on the probe with no handler, so a broken `pwsh` shim on PATH — present but not executable — raised `OSError` and errored every bridge on that machine. `_meets_minimum_version` treats an unexecutable candidate as a candidate that failed the probe and tries the next one.
+
+`tests/test_pwsh_host.py` tests it: candidate order per policy, dropped candidates, an unknown policy raising rather than defaulting (a typo must not silently narrow a bridge), probed policies spawning exactly one probe, unprobed policies spawning none, a host that fails the probe being passed over, the minimum version reaching the probe command, an unexecutable candidate not being fatal, and `None` when nothing exists. Thirteen tests that run on the Linux job too, where no bridge executes anything — the resolver is tested for the first time, in the only place it can be tested without a Windows host.
+
+Two gates keep it consolidated: no `tests/test_*.py` may define its own resolver, and every file that calls one must import the shared module. Both failed before the migration and listed all 89 files; both pass after.
+
+### Result
+
+89 files changed, **+271 / −2,764 lines**. The migration derived each file's policy from the body it was removing, so the mapping is not a hand-maintained table that can drift; unused `os`, `shutil` and `re` imports were pruned where nothing else referenced them, and every file was byte-compiled after the edit. Local run: 256 passed, 104 skipped — 360 collected, which is the 347 baseline plus the 13 new resolver tests. On Windows the expectation is **360 collected, 360 passed, 0 skipped**, and the run that follows this commit is the check.

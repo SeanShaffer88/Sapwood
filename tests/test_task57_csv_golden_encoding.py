@@ -12,13 +12,13 @@ normalising the fixture again.
 
 from __future__ import annotations
 
-import os
 import re
-import shutil
 import subprocess
 from pathlib import Path
 
 import pytest
+
+import pwsh_host
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "Sapwood.ps1"
@@ -28,21 +28,6 @@ FIXTURES = ROOT / "tests" / "fixtures"
 PESTER_TESTS = ROOT / "tests" / "CsvExportIntegration.Tests.ps1"
 
 UTF8_BOM = b"\xef\xbb\xbf"
-
-
-def _resolve_powershell() -> Path | None:
-    for candidate in (
-        shutil.which("pwsh"),
-        os.path.join(os.environ.get("ProgramFiles", r"C:\Program Files"), "PowerShell", "7", "pwsh.exe"),
-        shutil.which("powershell"),
-        shutil.which("powershell.exe"),
-    ):
-        if not candidate:
-            continue
-        path = Path(candidate)
-        if path.is_file():
-            return path
-    return None
 
 
 def _write_csv_file_body() -> str:
@@ -179,7 +164,7 @@ def test_size_sensitive_fixture_trees_are_lf():
 
 
 def test_pester_csv_export_integration_suite():
-    ps = _resolve_powershell()
+    ps = pwsh_host.resolve_powershell(pwsh_host.POLICY_ANY_SHELL_NO_SYSTEM32)
     if ps is None:
         pytest.skip("PowerShell 7.4+ (pwsh) is required for the CSV export integration suite")
 
