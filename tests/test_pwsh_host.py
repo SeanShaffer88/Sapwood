@@ -53,7 +53,13 @@ def hosts(monkeypatch: pytest.MonkeyPatch):
     def install(on_path: dict[str, str | None], existing: set[str]):
         monkeypatch.setenv("ProgramFiles", PROGRAM_FILES)
         monkeypatch.setattr(pwsh_host.shutil, "which", lambda name: on_path.get(name))
-        monkeypatch.setattr(Path, "is_file", lambda self: str(self) in existing)
+        # Compared through Path, not as raw strings: str(Path("/usr/bin/pwsh")) is
+        # "\\usr\\bin\\pwsh" on Windows, so matching the literal made every fake host
+        # "missing" there. Four tests failed on windows-latest for that reason and
+        # two more passed only because nothing existed at all -- a false green in
+        # the tests that exist to prevent false greens.
+        normalised = {str(Path(candidate)) for candidate in existing}
+        monkeypatch.setattr(Path, "is_file", lambda self: str(self) in normalised)
 
     return install
 
@@ -196,3 +202,18 @@ def test_every_bridge_that_resolves_a_host_imports_the_shared_policy():
         if "import pwsh_host" not in text and "from pwsh_host import" not in text:
             missing.append(path.name)
     assert not missing, f"these resolve a host without the shared module: {missing}"
+
+
+def test_the_fake_host_filesystem_matches_on_this_platform(hosts):
+    """Guards the guard: a fixture that matches nothing makes assertions vacuous.
+
+    `test_a_candidate_that_cannot_be_executed_is_not_fatal` and
+    `test_no_host_returns_none_which_is_the_bridges_skip_signal` both assert a
+    `None` result, so they pass whether the resolver rejected a host or never saw
+    one. This pins that the patched filesystem is actually consulted.
+    """
+    hosts({"pwsh": "/usr/bin/pwsh", "powershell": "/usr/bin/powershell"}, {"/usr/bin/pwsh", SYSTEM32})
+    assert Path("/usr/bin/pwsh").is_file(), "the fake filesystem does not match on this platform"
+    assert Path(SYSTEM32).is_file()
+    assert not Path("/usr/bin/powershell").is_file()
+    assert pwsh_host.host_candidates(pwsh_host.POLICY_PRODUCT)[0] == "/usr/bin/pwsh"

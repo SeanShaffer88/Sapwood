@@ -853,3 +853,13 @@ Two gates keep it consolidated: no `tests/test_*.py` may define its own resolver
 ### Result
 
 89 files changed, **+271 / −2,764 lines**. The migration derived each file's policy from the body it was removing, so the mapping is not a hand-maintained table that can drift; unused `os`, `shutil` and `re` imports were pruned where nothing else referenced them, and every file was byte-compiled after the edit. Local run: 256 passed, 104 skipped — 360 collected, which is the 347 baseline plus the 13 new resolver tests. On Windows the expectation is **360 collected, 360 passed, 0 skipped**, and the run that follows this commit is the check.
+
+### 22.1 What the first run with the consolidated resolver showed
+
+Run `47588349193`: `pytest totals: 360 collected, 356 passed, **0 skipped**, 4 failed`. The number that mattered was the skip count — it did not move from the baseline's zero, so no policy was narrowed and all 89 migrated bridges still execute on Windows. That was the whole question, answered by one annotation instead of by reading 89 diffs.
+
+The four failures were in `tests/test_pwsh_host.py` itself, and they were a platform bug in the tests rather than in the resolver. The fake filesystem matched candidate paths as raw strings, and `str(Path("/usr/bin/pwsh"))` is `\usr\bin\pwsh` on Windows, so no fake host "existed" there. Four tests asserted a specific host and failed; **two more asserted `None` and passed for the wrong reason** — the resolver never saw a candidate, which is indistinguishable from rejecting one. A false green in the tests written to prevent false greens.
+
+The fixture now normalises through `Path` on both sides, and `test_the_fake_host_filesystem_matches_on_this_platform` pins that the patched filesystem is actually consulted, so a `None` assertion cannot pass vacuously again. Four failures predicted from the cause before the run, four observed: `test_product_policies_probe_the_version`, `test_any_shell_policies_accept_a_host_without_asking_its_version`, `test_a_host_that_fails_the_probe_is_passed_over`, `test_the_probe_minimum_is_passed_to_the_host`.
+
+Worth stating plainly, because it is the third time in this audit: a check that only ever ran on one platform is a hypothesis. The resolver's own copies had that property for 89 files, and the first version of its replacement inherited it.
