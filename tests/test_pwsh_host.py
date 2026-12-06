@@ -26,13 +26,25 @@ PWSH_7_PREVIEW = os.path.join(PROGRAM_FILES, "PowerShell", "7-preview", "pwsh.ex
 SYSTEM32 = r"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe"
 
 
+def exe(candidate: str) -> str:
+    """The string a candidate is executed as, on this platform.
+
+    The resolver runs `str(Path(candidate))`, which on Windows turns
+    `/usr/bin/pwsh` into a backslash path. Keying the stub on the literal made
+    every probe look like a failure there, so a test asserting "the probe passed
+    and this host was returned" failed while "nothing was returned" passed for
+    the wrong reason.
+    """
+    return str(Path(candidate))
+
+
 class _RecordingSubprocess:
     """Stands in for `subprocess` so the probe can be counted, not just run."""
 
     SubprocessError = subprocess.SubprocessError
 
     def __init__(self, results: dict[str, int] | None = None, raises: bool = False):
-        self.results = results or {}
+        self.results = {exe(key): code for key, code in (results or {}).items()}
         self.raises = raises
         self.calls: list[list[str]] = []
 
@@ -40,9 +52,8 @@ class _RecordingSubprocess:
         self.calls.append(list(command))
         if self.raises:
             raise OSError("cannot execute")
-        executable = command[0]
         return subprocess.CompletedProcess(
-            args=command, returncode=self.results.get(executable, 1), stdout="", stderr=""
+            args=command, returncode=self.results.get(exe(command[0]), 1), stdout="", stderr=""
         )
 
 
@@ -139,7 +150,7 @@ def test_a_host_that_fails_the_probe_is_passed_over(hosts, monkeypatch: pytest.M
     monkeypatch.setattr(pwsh_host.subprocess, "run", stub.run)
 
     assert pwsh_host.resolve_powershell(pwsh_host.POLICY_PRODUCT) == Path(PWSH_7)
-    assert [call[0] for call in stub.calls] == ["/usr/bin/pwsh-old", PWSH_7]
+    assert [call[0] for call in stub.calls] == [exe("/usr/bin/pwsh-old"), exe(PWSH_7)]
 
 
 def test_the_probe_minimum_is_passed_to_the_host(hosts, monkeypatch: pytest.MonkeyPatch):
@@ -217,3 +228,10 @@ def test_the_fake_host_filesystem_matches_on_this_platform(hosts):
     assert Path(SYSTEM32).is_file()
     assert not Path("/usr/bin/powershell").is_file()
     assert pwsh_host.host_candidates(pwsh_host.POLICY_PRODUCT)[0] == "/usr/bin/pwsh"
+
+    # A probe keyed the way the resolver actually invokes it, so the two cannot
+    # drift apart again without a test named for the drift failing.
+    stub = _RecordingSubprocess({"/usr/bin/pwsh": 0})
+    assert stub.results[exe("/usr/bin/pwsh")] == 0
+    assert stub.run([exe("/usr/bin/pwsh")]).returncode == 0
+    assert stub.run(["/usr/bin/pwsh"]).returncode == 0, "the stub must normalise what it is given"

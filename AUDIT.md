@@ -863,3 +863,13 @@ The four failures were in `tests/test_pwsh_host.py` itself, and they were a plat
 The fixture now normalises through `Path` on both sides, and `test_the_fake_host_filesystem_matches_on_this_platform` pins that the patched filesystem is actually consulted, so a `None` assertion cannot pass vacuously again. Four failures predicted from the cause before the run, four observed: `test_product_policies_probe_the_version`, `test_any_shell_policies_accept_a_host_without_asking_its_version`, `test_a_host_that_fails_the_probe_is_passed_over`, `test_the_probe_minimum_is_passed_to_the_host`.
 
 Worth stating plainly, because it is the third time in this audit: a check that only ever ran on one platform is a hypothesis. The resolver's own copies had that property for 89 files, and the first version of its replacement inherited it.
+
+### 22.2 The same bug had a second site, and my first fix missed it
+
+Run `47589632043`: `361 collected, 359 passed, 0 skipped, 2 failed`. The skip count held at zero again — the consolidation is verified — but two of the four resolver tests still failed, and `test_product_policies_probe_the_version` failed with the identical message.
+
+The first fix normalised the fixture's *existence* matching and stopped there. The path crosses a string boundary in three places, not one: the fixture deciding whether a candidate exists, the stub deciding which result a probe gets (`self.results` was keyed on the POSIX literal while the resolver executes `str(Path(candidate))`), and the assertion comparing the recorded probe commands. Fixing the first left a probe that always looked like it returned 1, so the resolver correctly rejected a host the test believed was good — and `test_a_host_that_fails_the_probe_is_passed_over` still failed on its recorded-command comparison.
+
+The general lesson is worth more than the fix: when a platform bug is about how a value is *represented*, enumerate every boundary that value crosses before declaring it fixed. One failing message with an unchanged shape should have been the tell that the same cause was still live somewhere.
+
+`_RecordingSubprocess` now normalises its keys through the same `exe()` helper the assertions use, and `test_the_fake_host_filesystem_matches_on_this_platform` round-trips a probe through the stub so the two representations cannot drift apart again without a test named for the drift failing. A separate trap turned up while editing: the explanation of this bug contained a literal `\usr` inside a non-raw docstring, which Python reads as a truncated `\uXXXX` escape — the file failed to *collect*, so the fix had to be found by running it, not by reading it.
