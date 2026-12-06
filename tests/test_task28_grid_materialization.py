@@ -2,46 +2,17 @@
 
 from __future__ import annotations
 
-import os
-import shutil
 import subprocess
 from pathlib import Path
 
 import pytest
 
+import pwsh_host
+
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "Sapwood.ps1"
 PESTER_TESTS = ROOT / "tests" / "GridMaterialization.Tests.ps1"
-
-
-def _resolve_powershell(min_major: int = 7, min_minor: int = 4) -> Path | None:
-    candidates = (
-        shutil.which("pwsh"),
-        os.path.join(os.environ.get("ProgramFiles", r"C:\Program Files"), "PowerShell", "7", "pwsh.exe"),
-    )
-    for candidate in candidates:
-        if not candidate:
-            continue
-        path = Path(candidate)
-        if not path.is_file():
-            continue
-        version_cmd = (
-            f"$v = $PSVersionTable.PSVersion; "
-            f"if ($v.Major -gt {min_major} -or "
-            f"($v.Major -eq {min_major} -and $v.Minor -ge {min_minor})) {{ exit 0 }} "
-            "else { exit 1 }"
-        )
-        probe = subprocess.run(
-            [str(path), "-NoProfile", "-Command", version_cmd],
-            cwd=ROOT,
-            capture_output=True,
-            text=True,
-            timeout=30,
-            check=False,
-        )
-        if probe.returncode == 0:
-            return path
-    return None
+GRID_DOC = ROOT / "docs" / "technical" / "grid-materialization.md"
 
 
 @pytest.fixture(scope="module")
@@ -67,7 +38,7 @@ def test_grid_materialization_contract(script_text: str):
 
 
 def test_pester_grid_materialization_suite():
-    ps = _resolve_powershell()
+    ps = pwsh_host.resolve_powershell(pwsh_host.POLICY_PRODUCT)
     if ps is None:
         pytest.skip("PowerShell 7.4+ (pwsh) is required for grid materialization tests")
 
@@ -79,6 +50,7 @@ def test_pester_grid_materialization_suite():
             "-STA",
             "-Command",
             (
+                f"Import-Module Pester -MinimumVersion 5.0.0 -MaximumVersion 5.99.99 -ErrorAction Stop; "
                 f"$r = Invoke-Pester -Path '{PESTER_TESTS.as_posix()}' -PassThru; "
                 "if ($r.FailedCount -gt 0) { exit 1 } else { exit 0 }"
             ),
@@ -89,4 +61,35 @@ def test_pester_grid_materialization_suite():
         timeout=180,
         check=False,
     )
-    assert result.returncode == 0, result.stdout + result.stderr
+    assert result.returncode == 0, pwsh_host.readable(result.stdout + result.stderr)
+
+
+def test_the_wall_clock_budget_takes_the_best_of_several_attempts():
+    """AUDIT.md finding F20: one measurement on a shared runner is the runner's number.
+
+    CI passed this suite in the Pester step and then measured 4.36s against the 2s
+    budget in the pytest bridge -- same machine, minutes apart.
+    """
+    text = PESTER_TESTS.read_text(encoding="utf-8")
+    loop = text.index("for ($attempt = 0; $attempt -lt 3; $attempt++)")
+    copy = text.index("Copy-SapwoodCompactModelLists -Source $model", loop)
+    start = text.index("[System.Diagnostics.Stopwatch]::StartNew()", loop)
+    stop = text.index("$sw.Stop()", loop)
+    assert loop < copy < start < stop, (
+        "each attempt must time a fresh copy of the model lists, or the second and "
+        "third attempts measure a warm cache instead of the product"
+    )
+    assert "$bestSeconds = [double]::MaxValue" in text
+    assert "if ($sw.Elapsed.TotalSeconds -lt $bestSeconds)" in text
+
+    # Asserting on the number keeps the seconds in the failure message; asserting
+    # on a boolean reported only "Expected $true, but got $false".
+    assert "$bestSeconds | Should -BeLessThan 2" in text
+    assert "Should -Be $true" not in text.split("sorts ten thousand rows", 1)[1][:1200]
+
+
+def test_the_documented_grid_budget_matches_the_suite():
+    """The 2s budget is published, so the suite and the doc move together."""
+    doc = GRID_DOC.read_text(encoding="utf-8")
+    assert "10k file rows under root in under 2 seconds" in doc
+    assert "Should -BeLessThan 2" in PESTER_TESTS.read_text(encoding="utf-8")

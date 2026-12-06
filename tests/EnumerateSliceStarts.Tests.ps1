@@ -1,9 +1,11 @@
-$repoRoot = Split-Path -Parent $PSScriptRoot
-$fixturesRoot = Join-Path $PSScriptRoot 'fixtures'
+BeforeAll {
+    $repoRoot = Split-Path -Parent $PSScriptRoot
+    $fixturesRoot = Join-Path $PSScriptRoot 'fixtures'
 
-. (Join-Path $repoRoot 'Sapwood.ps1')
-. (Join-Path $fixturesRoot 'Common-FixtureHelpers.ps1')
-. (Join-Path $fixturesRoot 'Common-SliceInvariantHelpers.ps1')
+    . (Join-Path $repoRoot 'Sapwood.ps1')
+    . (Join-Path $fixturesRoot 'Common-FixtureHelpers.ps1')
+    . (Join-Path $fixturesRoot 'Common-SliceInvariantHelpers.ps1')
+}
 
 Describe 'enumerate slice start indices' {
     $fixture = $null
@@ -37,9 +39,9 @@ Describe 'enumerate slice start indices' {
         $result = Invoke-SapwoodScanTraversal -RootPath $fixture.RootPath -Model $scanModel -OnFolderEnumerateStarted {
             param([int] $FolderIndex)
             if ($FolderIndex -eq 0) {
-                [int]$scanModel.FolderOwnFileStartIndices[0] | Should Be 0
-                [int]$scanModel.FolderChildFolderStartIndices[0] | Should Be 1
-                $scanModel.FileNames.Count | Should Be 0
+                [int]$scanModel.FolderOwnFileStartIndices[0] | Should -Be 0
+                [int]$scanModel.FolderChildFolderStartIndices[0] | Should -Be 1
+                $scanModel.FileNames.Count | Should -Be 0
                 $capture.RootEnumerateStartObserved = $true
                 return
             }
@@ -53,22 +55,22 @@ Describe 'enumerate slice start indices' {
         }
 
         $model = $result.Model
-        $capture.RootEnumerateStartObserved | Should Be $true
+        $capture.RootEnumerateStartObserved | Should -Be $true
         $childFolderIndex = [int]$capture.ChildFolderIndex
-        $childFolderIndex | Should BeGreaterThan 0
-        [int]$capture.ParentOwnStartWhenChildOpens | Should Be 0
-        [int]$capture.ParentChildStartWhenChildOpens | Should Be 1
+        $childFolderIndex | Should -BeGreaterThan 0
+        [int]$capture.ParentOwnStartWhenChildOpens | Should -Be 0
+        [int]$capture.ParentChildStartWhenChildOpens | Should -Be 1
 
-        [int]$model.FolderOwnFileStartIndices[0] | Should Be 0
-        [int]$model.FolderOwnFileCounts[0] | Should Be 2
-        [int]$model.FolderChildFolderStartIndices[0] | Should Be 1
-        [int]$model.FolderChildFolderCounts[0] | Should Be 1
+        [int]$model.FolderOwnFileStartIndices[0] | Should -Be 0
+        [int]$model.FolderOwnFileCounts[0] | Should -Be 2
+        [int]$model.FolderChildFolderStartIndices[0] | Should -Be 1
+        [int]$model.FolderChildFolderCounts[0] | Should -Be 1
 
         $ownStart = [int]$model.FolderOwnFileStartIndices[0]
         $ownCount = [int]$model.FolderOwnFileCounts[0]
         for ($i = $ownStart; $i -lt ($ownStart + $ownCount); $i++) {
-            [int]$model.FileParentFolderIndices[$i] | Should Be 0
-            ($model.FileNames[$i] -eq 'a-file' -or $model.FileNames[$i] -eq 'z-file') | Should Be $true
+            [int]$model.FileParentFolderIndices[$i] | Should -Be 0
+            ($model.FileNames[$i] -eq 'a-file' -or $model.FileNames[$i] -eq 'z-file') | Should -Be $true
         }
 
         $childFileIndex = -1
@@ -79,8 +81,8 @@ Describe 'enumerate slice start indices' {
             }
         }
 
-        $childFileIndex | Should BeGreaterThan -1
-        ($childFileIndex -ge $ownStart -and $childFileIndex -lt ($ownStart + $ownCount)) | Should Be $false
+        $childFileIndex | Should -BeGreaterThan -1
+        ($childFileIndex -ge $ownStart -and $childFileIndex -lt ($ownStart + $ownCount)) | Should -Be $false
 
         $childSliceStart = [int]$model.FolderChildFolderStartIndices[0]
         $childSliceCount = [int]$model.FolderChildFolderCounts[0]
@@ -92,15 +94,15 @@ Describe 'enumerate slice start indices' {
             }
         }
 
-        $grandchildIndex | Should BeGreaterThan 0
-        ($grandchildIndex -ge $childSliceStart -and $grandchildIndex -lt ($childSliceStart + $childSliceCount)) | Should Be $false
-        [int]$model.FolderParentIndices[$grandchildIndex] | Should Be $childFolderIndex
+        $grandchildIndex | Should -BeGreaterThan 0
+        ($grandchildIndex -ge $childSliceStart -and $grandchildIndex -lt ($childSliceStart + $childSliceCount)) | Should -Be $false
+        [int]$model.FolderParentIndices[$grandchildIndex] | Should -Be $childFolderIndex
     }
 
     It 'does not use Sort-Object on the scan traversal hot path' {
         $traversalText = Get-SapwoodScriptFunctionText -FunctionName 'Invoke-SapwoodScanTraversal' `
             -ScriptText $script:ProductionScriptText
-        $traversalText | Should Not Match '(?i)\bSort-Object\b'
+        $traversalText | Should -Not -Match '(?i)\bSort-Object\b'
     }
 
     It 'worker enumerate-start hook updates PendingFolders and OpenFolderIndex' {
@@ -132,7 +134,7 @@ Describe 'enumerate slice start indices' {
                 }
             }
 
-            $sawRootEnumerateUpdate | Should Be $true
+            $sawRootEnumerateUpdate | Should -Be $true
             Wait-SapwoodScanWorker -Session $session -TimeoutMilliseconds 15000
             $session = $null
         }

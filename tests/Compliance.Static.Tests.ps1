@@ -1,13 +1,8 @@
-$repoRoot = Split-Path -Parent $PSScriptRoot
-$scriptPath = Join-Path $repoRoot 'Sapwood.ps1'
-
-$script:SapwoodAllowedAssemblyNames = @(
-    'PresentationFramework'
-    'PresentationCore'
-    'WindowsBase'
-    'System.Xaml'
-)
-
+# Pester 5 runs file-level code during Discovery only, so everything the tests
+# read at Run time lives in the BeforeAll below. The forbidden-pattern cases stay
+# at file level on purpose: -ForEach needs them while the tests are being built,
+# and inside the It block each case arrives as $Label and $Pattern.
+# See AUDIT.md finding F16.
 $script:SapwoodForbiddenPatternCases = @(
     @{ Label = 'Add-Type -TypeDefinition'; Pattern = '(?i)Add-Type\s+-TypeDefinition\b' }
     @{ Label = 'Invoke-WebRequest'; Pattern = '(?i)\bInvoke-WebRequest\b' }
@@ -16,40 +11,52 @@ $script:SapwoodForbiddenPatternCases = @(
     @{ Label = 'NativeLibrary'; Pattern = '(?i)\bNativeLibrary\b' }
 )
 
-function Get-SapwoodPreflightAssemblyNamesFromScriptText {
-    param(
-        [Parameter(Mandatory)]
-        [string] $Text
+BeforeAll {
+    $repoRoot = Split-Path -Parent $PSScriptRoot
+    $scriptPath = Join-Path $repoRoot 'Sapwood.ps1'
+
+    $script:SapwoodAllowedAssemblyNames = @(
+        'PresentationFramework'
+        'PresentationCore'
+        'WindowsBase'
+        'System.Xaml'
     )
 
-    if ($Text -notmatch '(?ms)\$script:SapwoodPreflightWpfAssemblies\s*=\s*@\(\s*(?<body>.*?)\s*\)') {
-        throw 'Could not locate $script:SapwoodPreflightWpfAssemblies in Sapwood.ps1'
+    function Get-SapwoodPreflightAssemblyNamesFromScriptText {
+        param(
+            [Parameter(Mandatory)]
+            [string] $Text
+        )
+
+        if ($Text -notmatch '(?ms)\$script:SapwoodPreflightWpfAssemblies\s*=\s*@\(\s*(?<body>.*?)\s*\)') {
+            throw 'Could not locate $script:SapwoodPreflightWpfAssemblies in Sapwood.ps1'
+        }
+
+        $body = $Matches['body']
+        return @(
+            [regex]::Matches($body, "(?m)^\s*'(?<n>[^']+)'") |
+                ForEach-Object { $_.Groups['n'].Value }
+        )
     }
 
-    $body = $Matches['body']
-    return @(
-        [regex]::Matches($body, "(?m)^\s*'(?<n>[^']+)'") |
-            ForEach-Object { $_.Groups['n'].Value }
-    )
-}
+    function Get-SapwoodLiteralAssemblyNamesFromScriptText {
+        param(
+            [Parameter(Mandatory)]
+            [string] $Text
+        )
 
-function Get-SapwoodLiteralAssemblyNamesFromScriptText {
-    param(
-        [Parameter(Mandatory)]
-        [string] $Text
-    )
+        $names = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
 
-    $names = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+        foreach ($match in [regex]::Matches($Text, '(?i)Add-Type\s+-AssemblyName\s+[''""](?<n>[^''""]+)[''""]')) {
+            [void]$names.Add($match.Groups['n'].Value)
+        }
 
-    foreach ($match in [regex]::Matches($Text, '(?i)Add-Type\s+-AssemblyName\s+[''""](?<n>[^''""]+)[''""]')) {
-        [void]$names.Add($match.Groups['n'].Value)
+        foreach ($match in [regex]::Matches($Text, '\[System\.Reflection\.Assembly\]::Load\(\s*[''""](?<n>[^''""]+)[''""]')) {
+            [void]$names.Add($match.Groups['n'].Value)
+        }
+
+        return @($names)
     }
-
-    foreach ($match in [regex]::Matches($Text, '\[System\.Reflection\.Assembly\]::Load\(\s*[''""](?<n>[^''""]+)[''""]')) {
-        [void]$names.Add($match.Groups['n'].Value)
-    }
-
-    return @($names)
 }
 
 Describe 'Sapwood.ps1 static runtime contract' {
@@ -58,10 +65,8 @@ Describe 'Sapwood.ps1 static runtime contract' {
     }
 
     Context 'Forbidden compilation, modules, network, and native interop patterns' {
-        foreach ($case in $script:SapwoodForbiddenPatternCases) {
-            It "does not contain $($case.Label)" {
-                $script:ProductionScriptText | Should Not Match $case.Pattern
-            }
+        It 'does not contain <Label>' -ForEach $script:SapwoodForbiddenPatternCases {
+            $script:ProductionScriptText | Should -Not -Match $Pattern
         }
     }
 
@@ -72,14 +77,14 @@ Describe 'Sapwood.ps1 static runtime contract' {
                 '(?im)Add-Type\s+(?<args>[^\r\n#]+)'
             )
 
-            $matches.Count | Should BeGreaterThan 0
+            $matches.Count | Should -BeGreaterThan 0
 
             foreach ($match in $matches) {
                 $argumentText = $match.Groups['args'].Value.Trim()
-                $argumentText | Should Match '(?i)-AssemblyName\b'
-                $argumentText | Should Not Match '(?i)-TypeDefinition\b'
-                $argumentText | Should Not Match '(?i)-Path\b'
-                $argumentText | Should Not Match '(?i)-LiteralPath\b'
+                $argumentText | Should -Match '(?i)-AssemblyName\b'
+                $argumentText | Should -Not -Match '(?i)-TypeDefinition\b'
+                $argumentText | Should -Not -Match '(?i)-Path\b'
+                $argumentText | Should -Not -Match '(?i)-LiteralPath\b'
             }
         }
     }
@@ -87,13 +92,13 @@ Describe 'Sapwood.ps1 static runtime contract' {
     Context 'Allowed WPF assembly names' {
         It 'declares only approved assemblies in SapwoodPreflightWpfAssemblies' {
             $declared = Get-SapwoodPreflightAssemblyNamesFromScriptText -Text $script:ProductionScriptText
-            $declared | Should BeExactly $script:SapwoodAllowedAssemblyNames
+            $declared | Should -BeExactly $script:SapwoodAllowedAssemblyNames
         }
 
         It 'uses only approved assembly name literals in Add-Type and Assembly::Load calls' {
             $literals = Get-SapwoodLiteralAssemblyNamesFromScriptText -Text $script:ProductionScriptText
             foreach ($name in $literals) {
-                $script:SapwoodAllowedAssemblyNames | Should Contain $name
+                $script:SapwoodAllowedAssemblyNames | Should -Contain $name
             }
         }
     }

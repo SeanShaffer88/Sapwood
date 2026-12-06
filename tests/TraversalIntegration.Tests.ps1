@@ -1,31 +1,33 @@
-$repoRoot = Split-Path -Parent $PSScriptRoot
-. (Join-Path $repoRoot 'Sapwood.ps1')
+BeforeAll {
+    $repoRoot = Split-Path -Parent $PSScriptRoot
+    . (Join-Path $repoRoot 'Sapwood.ps1')
 
-$setupScript = Join-Path $PSScriptRoot 'fixtures/standard-tree/Setup-StandardTreeFixture.ps1'
-$fixtureInfo = & $setupScript
+    $setupScript = Join-Path $PSScriptRoot 'fixtures/standard-tree/Setup-StandardTreeFixture.ps1'
+    $fixtureInfo = & $setupScript
 
-function Get-SapwoodModelLogicalTotal {
-    param($Model)
+    function Get-SapwoodModelLogicalTotal {
+        param($Model)
 
-    [long] $sum = 0
-    $fileCount = GetFileCount -Model $Model
-    for ($i = 0; $i -lt $fileCount; $i++) {
-        $sum += [long]$Model.FileLogicalBytes[$i]
+        [long] $sum = 0
+        $fileCount = GetFileCount -Model $Model
+        for ($i = 0; $i -lt $fileCount; $i++) {
+            $sum += [long]$Model.FileLogicalBytes[$i]
+        }
+
+        return $sum
     }
 
-    return $sum
-}
+    function Get-SapwoodModelOwnLogicalTotal {
+        param($Model)
 
-function Get-SapwoodModelOwnLogicalTotal {
-    param($Model)
+        [long] $sum = 0
+        $folderCount = GetFolderCount -Model $Model
+        for ($i = 0; $i -lt $folderCount; $i++) {
+            $sum += [long]$Model.FolderOwnLogicalBytes[$i]
+        }
 
-    [long] $sum = 0
-    $folderCount = GetFolderCount -Model $Model
-    for ($i = 0; $i -lt $folderCount; $i++) {
-        $sum += [long]$Model.FolderOwnLogicalBytes[$i]
+        return $sum
     }
-
-    return $sum
 }
 
 Describe 'Invoke-SapwoodScanTraversal standard tree' {
@@ -33,19 +35,19 @@ Describe 'Invoke-SapwoodScanTraversal standard tree' {
         $manifest = Get-Content -LiteralPath $fixtureInfo.ManifestPath -Raw | ConvertFrom-Json
         $result = Invoke-SapwoodScanTraversal -RootPath $fixtureInfo.TreeRoot
 
-        $result.ScanState | Should Be $script:SapwoodScanState_Completed
-        $result.Model.FolderSubtreeLogicalBytes[0] | Should Be ([long]$manifest.logicalTotal)
-        $result.Model.FolderSubtreeFileCounts[0] | Should Be ([int]$manifest.fileCount)
-        (Get-SapwoodModelLogicalTotal -Model $result.Model) | Should Be ([long]$manifest.logicalTotal)
+        $result.ScanState | Should -Be $script:SapwoodScanState_Completed
+        $result.Model.FolderSubtreeLogicalBytes[0] | Should -Be ([long]$manifest.logicalTotal)
+        $result.Model.FolderSubtreeFileCounts[0] | Should -Be ([int]$manifest.fileCount)
+        (Get-SapwoodModelLogicalTotal -Model $result.Model) | Should -Be ([long]$manifest.logicalTotal)
 
         $hidden = Get-Item -LiteralPath (Join-Path $fixtureInfo.TreeRoot 'hidden.txt') -Force
         $namesForIndex = [string[]]$result.Model.FileNames.ToArray()
         $hiddenIndex = [array]::IndexOf($namesForIndex, 'hidden.txt')
-        $hiddenIndex | Should BeGreaterThan -1
-        $result.Model.FileUtcTicks[$hiddenIndex] | Should Be $hidden.LastWriteTimeUtc.Ticks
+        $hiddenIndex | Should -BeGreaterThan -1
+        $result.Model.FileUtcTicks[$hiddenIndex] | Should -Be $hidden.LastWriteTimeUtc.Ticks
         $names = [string[]]$result.Model.FileNames.ToArray()
-        ($names -contains 'a.txt') | Should Be $true
-        ($names -contains 'c.txt') | Should Be $true
+        ($names -contains 'a.txt') | Should -Be $true
+        ($names -contains 'c.txt') | Should -Be $true
     }
 }
 
@@ -63,17 +65,17 @@ Describe 'Invoke-SapwoodScanTraversal cancellation' {
                 }
             }
 
-        $partial.ScanState | Should Be $script:SapwoodScanState_CancelledPartial
-        $partial.EntriesProcessed | Should BeGreaterThan 0
-        $partial.EntriesProcessed | Should BeLessThan $full.EntriesProcessed
+        $partial.ScanState | Should -Be $script:SapwoodScanState_CancelledPartial
+        $partial.EntriesProcessed | Should -BeGreaterThan 0
+        $partial.EntriesProcessed | Should -BeLessThan $full.EntriesProcessed
 
         $recordedLogical = Get-SapwoodModelLogicalTotal -Model $partial.Model
         $recordedFiles = GetFileCount -Model $partial.Model
-        $partial.Model.FolderSubtreeLogicalBytes[0] | Should Be $recordedLogical
-        $partial.Model.FolderSubtreeFileCounts[0] | Should Be $recordedFiles
-        (Get-SapwoodModelOwnLogicalTotal -Model $partial.Model) | Should Be $recordedLogical
-        $recordedLogical | Should BeLessThan ([long]$full.Model.FolderSubtreeLogicalBytes[0])
-        $recordedFiles | Should BeLessThan (GetFileCount -Model $full.Model)
+        $partial.Model.FolderSubtreeLogicalBytes[0] | Should -Be $recordedLogical
+        $partial.Model.FolderSubtreeFileCounts[0] | Should -Be $recordedFiles
+        (Get-SapwoodModelOwnLogicalTotal -Model $partial.Model) | Should -Be $recordedLogical
+        $recordedLogical | Should -BeLessThan ([long]$full.Model.FolderSubtreeLogicalBytes[0])
+        $recordedFiles | Should -BeLessThan (GetFileCount -Model $full.Model)
     }
 }
 
@@ -88,16 +90,16 @@ Describe 'Invoke-SapwoodScanTraversal directory access errors' {
             $emptyResult = Invoke-SapwoodScanTraversal -RootPath $empty
             $failedResult = Invoke-SapwoodScanTraversal -RootPath $notADirectory
 
-            $emptyResult.ScanState | Should Be $script:SapwoodScanState_Completed
-            (Get-SapwoodIssueTotalCount -Store $emptyResult.IssueStore) | Should Be 0
+            $emptyResult.ScanState | Should -Be $script:SapwoodScanState_Completed
+            (Get-SapwoodIssueTotalCount -Store $emptyResult.IssueStore) | Should -Be 0
 
-            $failedResult.ScanState | Should Be $script:SapwoodScanState_CompletedWithIssues
+            $failedResult.ScanState | Should -Be $script:SapwoodScanState_CompletedWithIssues
             $deniedCount = $failedResult.IssueStore.CategoryCounts[$script:SapwoodIssueCategory_AccessDenied]
             $enumFailedCount = $failedResult.IssueStore.CategoryCounts[$script:SapwoodIssueCategory_EnumerationFailed]
-            ($deniedCount + $enumFailedCount) | Should BeGreaterThan 0
-            (GetFileCount -Model $failedResult.Model) | Should Be 0
-            $failedResult.Model.FolderSubtreeLogicalBytes[0] | Should Be ([long]0)
-            $failedResult.Model.FolderSubtreeFileCounts[0] | Should Be 0
+            ($deniedCount + $enumFailedCount) | Should -BeGreaterThan 0
+            (GetFileCount -Model $failedResult.Model) | Should -Be 0
+            $failedResult.Model.FolderSubtreeLogicalBytes[0] | Should -Be ([long]0)
+            $failedResult.Model.FolderSubtreeFileCounts[0] | Should -Be 0
         }
         finally {
             Remove-Item -LiteralPath $root -Recurse -Force -ErrorAction SilentlyContinue

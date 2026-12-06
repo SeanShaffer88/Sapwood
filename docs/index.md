@@ -4,7 +4,7 @@
 
 ## Core Context
 - `README.md` - Product overview, screenshots, how to run Sapwood, and the accounting summary.
-- `docs/function-reference.md` - Every function in `Sapwood.ps1`, in script order, with a one-line role and a link to the technical note that specifies it.
+- `docs/function-reference.md` - Every function in `Sapwood.ps1`, listed once and grouped by the section or feature area that specifies it, with a one-line role and a link to the technical note.
 - `rust/README.md` - Native Rust edition: build, run, JSON output contract, and the scope of the initial headless release.
 
 ## Product / gates
@@ -19,6 +19,7 @@
 
 ## Technical Docs
 - `docs/technical/single-script-structure.md` - Root `Sapwood.ps1` layout, launch command, parameters, and PRD section map.
+- `docs/technical/single-file-maintainability.md` - Why the product stays one file, its measured shape and cost, the gates that substitute for a compiler, the evaluated section-concatenation build with revisit triggers, and contributor editing rules.
 - `docs/technical/preflight.md` - Host validation (PS 7.4+, FullLanguage, STA), WPF assembly load list, long-path policy hint, and test overrides.
 - `docs/technical/path-validation.md` - Scan root normalization, UNC detection, FailedBeforeStart rules, link reparse rejection, and validation test overrides.
 - `docs/technical/reparse-policy.md` - Process-ReparseMetadata per-entry link vs non-link reparse policy, record flags, issue emission, and traversal hints.

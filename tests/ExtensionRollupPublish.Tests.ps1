@@ -1,27 +1,29 @@
-$repoRoot = Split-Path -Parent $PSScriptRoot
-$fixturesRoot = Join-Path $PSScriptRoot 'fixtures'
+BeforeAll {
+    $repoRoot = Split-Path -Parent $PSScriptRoot
+    $fixturesRoot = Join-Path $PSScriptRoot 'fixtures'
 
-. (Join-Path $repoRoot 'Sapwood.ps1')
-. (Join-Path $fixturesRoot 'Common-FixtureHelpers.ps1')
-. (Join-Path $fixturesRoot 'Common-WorkerRequeueHelpers.ps1')
+    . (Join-Path $repoRoot 'Sapwood.ps1')
+    . (Join-Path $fixturesRoot 'Common-FixtureHelpers.ps1')
+    . (Join-Path $fixturesRoot 'Common-WorkerRequeueHelpers.ps1')
 
-function Get-SapwoodFlatThroughput5000ScanRoot {
-    $packagePath = Resolve-SapwoodFlatDir5000Package -FixturesRoot $fixturesRoot
-    return Resolve-SapwoodHeadlessRootPath -RootPath $packagePath
-}
-
-function Test-SapwoodBatchCountsExtensionRollupIncluded {
-    param($Batch)
-
-    if ($null -eq $Batch -or $null -eq $Batch.Counts) {
-        return $false
+    function Get-SapwoodFlatThroughput5000ScanRoot {
+        $packagePath = Resolve-SapwoodFlatDir5000Package -FixturesRoot $fixturesRoot
+        return Resolve-SapwoodHeadlessRootPath -RootPath $packagePath
     }
 
-    if (-not $Batch.Counts.ContainsKey('ExtensionRollupIncluded')) {
-        return $false
-    }
+    function Test-SapwoodBatchCountsExtensionRollupIncluded {
+        param($Batch)
 
-    return [bool]$Batch.Counts['ExtensionRollupIncluded']
+        if ($null -eq $Batch -or $null -eq $Batch.Counts) {
+            return $false
+        }
+
+        if (-not $Batch.Counts.ContainsKey('ExtensionRollupIncluded')) {
+            return $false
+        }
+
+        return [bool]$Batch.Counts['ExtensionRollupIncluded']
+    }
 }
 
 Describe 'Extension rollup batch publish cadence' {
@@ -74,7 +76,7 @@ Describe 'Extension rollup batch publish cadence' {
             $cts.Dispose()
         }
 
-        $progressBatches.Count | Should BeGreaterThan 0
+        $progressBatches.Count | Should -BeGreaterThan 0
 
         [int] $heapBatchCount = 0
         [int] $rollupIncludedCount = 0
@@ -85,21 +87,21 @@ Describe 'Extension rollup batch publish cadence' {
 
             if (Test-SapwoodBatchCountsExtensionRollupIncluded -Batch $batch) {
                 $rollupIncludedCount++
-                $batch.Counts['ExtensionRollupBytes'] | Should Not Be $null
-                $batch.Counts['ExtensionRollupCounts'] | Should Not Be $null
-                $batch.Counts.ContainsKey('ExtensionRollupTruncated') | Should Be $true
+                $batch.Counts['ExtensionRollupBytes'] | Should -Not -Be $null
+                $batch.Counts['ExtensionRollupCounts'] | Should -Not -Be $null
+                $batch.Counts.ContainsKey('ExtensionRollupTruncated') | Should -Be $true
             }
             else {
-                $batch.Counts.ContainsKey('ExtensionRollupBytes') | Should Be $false
+                $batch.Counts.ContainsKey('ExtensionRollupBytes') | Should -Be $false
             }
         }
 
-        $rollupIncludedCount | Should BeGreaterThan 0
-        ($rollupIncludedCount -le ($heapBatchCount + 1)) | Should Be $true
+        $rollupIncludedCount | Should -BeGreaterThan 0
+        ($rollupIncludedCount -le ($heapBatchCount + 1)) | Should -Be $true
 
         $lastBatch = $progressBatches[$progressBatches.Count - 1]
-        Test-SapwoodBatchCountsExtensionRollupIncluded -Batch $lastBatch | Should Be $true
-        [int]$lastBatch.Counts['ExtensionRollupCounts']['bin'] | Should Be 5000
+        Test-SapwoodBatchCountsExtensionRollupIncluded -Batch $lastBatch | Should -Be $true
+        [int]$lastBatch.Counts['ExtensionRollupCounts']['bin'] | Should -Be 5000
     }
 
     It 'clones rollup dictionaries into batch Counts (not live worker references)' {
@@ -109,11 +111,11 @@ Describe 'Extension rollup batch publish cadence' {
 
         $counts = @{ FileCount = 1 }
         Add-SapwoodExtensionRollupToBatchCounts -Counts $counts -WorkerState $state -IncludeExtensionRollup $true
-        $counts['ExtensionRollupIncluded'] | Should Be $true
-        [long]$counts['ExtensionRollupBytes']['txt'] | Should Be 10L
+        $counts['ExtensionRollupIncluded'] | Should -Be $true
+        [long]$counts['ExtensionRollupBytes']['txt'] | Should -Be 10L
 
         $state.ExtensionRollupBytes['txt'] = 99L
-        [long]$counts['ExtensionRollupBytes']['txt'] | Should Be 10L
+        [long]$counts['ExtensionRollupBytes']['txt'] | Should -Be 10L
     }
 }
 
@@ -121,19 +123,19 @@ Describe 'Headless JSON extension rollup' {
     It 'includes extension rollup maps and flags in the summary' {
         $scanRoot = Get-SapwoodFlatThroughput5000ScanRoot
         $scanResult = Invoke-SapwoodHeadlessScan -RootPath $scanRoot
-        $scanResult.ExtensionRollupIncluded | Should Be $true
-        $scanResult.ExtensionRollupBytes | Should Not Be $null
-        [int]$scanResult.ExtensionRollupCounts['bin'] | Should Be 5000
+        $scanResult.ExtensionRollupIncluded | Should -Be $true
+        $scanResult.ExtensionRollupBytes | Should -Not -Be $null
+        [int]$scanResult.ExtensionRollupCounts['bin'] | Should -Be 5000
 
         $summary = New-SapwoodHeadlessScanResultSummary -ScanResult $scanResult -ScanGuid ([guid]::NewGuid().ToString())
-        $summary['extensionRollupIncluded'] | Should Be $true
-        $summary['extensionRollupCounts']['bin'] | Should Be 5000
-        $summary.ContainsKey('extensionRollupBytes') | Should Be $true
+        $summary['extensionRollupIncluded'] | Should -Be $true
+        $summary['extensionRollupCounts']['bin'] | Should -Be 5000
+        $summary.ContainsKey('extensionRollupBytes') | Should -Be $true
 
         $json = $summary | ConvertTo-Json -Compress
-        $json | Should Match 'extensionRollupIncluded'
-        $json | Should Match 'extensionRollupCounts'
-        $json | Should Match 'extensionRollupBytes'
+        $json | Should -Match 'extensionRollupIncluded'
+        $json | Should -Match 'extensionRollupCounts'
+        $json | Should -Match 'extensionRollupBytes'
     }
 }
 
@@ -158,7 +160,7 @@ Describe 'UI extension rollup model swap' {
         Update-SapwoodUiExtensionRollupFromCounts -Window $window -Counts @{
             ExtensionRollupIncluded = $false
         }
-        [long]$ctx.UiExtensionRollupBytes['seed'] | Should Be 1L
+        [long]$ctx.UiExtensionRollupBytes['seed'] | Should -Be 1L
 
         $publishedBytes = [System.Collections.Generic.Dictionary[string, long]]::new([StringComparer]::Ordinal)
         $publishedBytes['bin'] = 5000L
@@ -172,8 +174,8 @@ Describe 'UI extension rollup model swap' {
             ExtensionRollupCounts    = $publishedCounts
         }
 
-        $ctx.UiExtensionRollupBytes.ContainsKey('seed') | Should Be $false
-        [long]$ctx.UiExtensionRollupBytes['bin'] | Should Be 5000L
-        [int]$ctx.UiExtensionRollupCounts['bin'] | Should Be 5000
+        $ctx.UiExtensionRollupBytes.ContainsKey('seed') | Should -Be $false
+        [long]$ctx.UiExtensionRollupBytes['bin'] | Should -Be 5000L
+        [int]$ctx.UiExtensionRollupCounts['bin'] | Should -Be 5000
     }
 }

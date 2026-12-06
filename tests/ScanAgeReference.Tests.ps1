@@ -1,27 +1,29 @@
-$repoRoot = Split-Path -Parent $PSScriptRoot
-. (Join-Path $repoRoot 'Sapwood.ps1')
+BeforeAll {
+    $repoRoot = Split-Path -Parent $PSScriptRoot
+    . (Join-Path $repoRoot 'Sapwood.ps1')
 
-Invoke-SapwoodPreflight -TestOverride @{
-    SkipStaCheck = $true
+    Invoke-SapwoodPreflight -TestOverride @{
+        SkipStaCheck = $true
+    }
+
+    $setupScript = Join-Path $PSScriptRoot 'fixtures/standard-tree/Setup-StandardTreeFixture.ps1'
+    $fixtureInfo = & $setupScript
 }
-
-$setupScript = Join-Path $PSScriptRoot 'fixtures/standard-tree/Setup-StandardTreeFixture.ps1'
-$fixtureInfo = & $setupScript
 
 Describe 'Scan age reference on worker batches' {
     It 'builds batch Counts ScanStartedUtcTicks from the traversal ScanClock local' {
         $clock = @{}
         $scanResult = Invoke-SapwoodScanTraversal -RootPath $fixtureInfo.TreeRoot -ScanClock $clock
         [long] $startTicks = [long]$scanResult.ScanStartedUtcTicks
-        $startTicks | Should BeGreaterThan 0
-        [long]$clock['ScanStartedUtcTicks'] | Should Be $startTicks
+        $startTicks | Should -BeGreaterThan 0
+        [long]$clock['ScanStartedUtcTicks'] | Should -Be $startTicks
 
         $counts = Get-SapwoodIssueStoreCountsForBatch `
             -Store $scanResult.IssueStore `
             -FileCount (GetFileCount -Model $scanResult.Model) `
             -FolderCount (GetFolderCount -Model $scanResult.Model) `
             -ScanStartedUtcTicks ([long]$clock['ScanStartedUtcTicks'])
-        [long]$counts['ScanStartedUtcTicks'] | Should Be $startTicks
+        [long]$counts['ScanStartedUtcTicks'] | Should -Be $startTicks
     }
 
     It 'MTA worker progress batches carry ScanStartedUtcTicks matching traversal output' {
@@ -54,13 +56,13 @@ Describe 'Scan age reference on worker batches' {
                 }
             }
 
-            $batchStartTicks.Count | Should BeGreaterThan 0
-            ($batchStartTicks | Select-Object -Unique).Count | Should Be 1
+            $batchStartTicks.Count | Should -BeGreaterThan 0
+            ($batchStartTicks | Select-Object -Unique).Count | Should -Be 1
             $output = Wait-SapwoodScanWorker -Session $session -TimeoutMilliseconds 15000
             $session = $null
             [long] $finishTicks = [long]$output[-1].ScanFinishedUtcTicks
-            $finishTicks | Should BeGreaterThan 0
-            [long]$batchStartTicks[0] | Should BeLessThan ($finishTicks + 1)
+            $finishTicks | Should -BeGreaterThan 0
+            [long]$batchStartTicks[0] | Should -BeLessThan ($finishTicks + 1)
         }
         finally {
             if ($null -ne $session) {
@@ -106,7 +108,7 @@ Describe 'UI window context age reference from batches' {
         $null = Add-SapwoodScanResultBatch -Queue $ctx.ResultQueue -Batch $batch -TimeoutMilliseconds 1000
         $null = Invoke-SapwoodUiDrainQueueTick -Window $window
 
-        [long]$ctx.ScanStartedUtcTicks | Should Be $startTicks
+        [long]$ctx.ScanStartedUtcTicks | Should -Be $startTicks
     }
 }
 
@@ -120,8 +122,8 @@ Describe 'Add-SapwoodFolderOwnFileAggregate age reference input' {
             Add-SapwoodFolderOwnFileAggregate -Model $model -FolderIndex 0 `
                 -LogicalBytes 512L -Flags 0x00 `
                 -ScanStartedUtcTicks $scanStart -FileUtcTicks $fileTicks
-        } | Should Not Throw
+        } | Should -Not -Throw
 
-        [long]$model.FolderOwnLogicalBytes[0] | Should Be 512L
+        [long]$model.FolderOwnLogicalBytes[0] | Should -Be 512L
     }
 }

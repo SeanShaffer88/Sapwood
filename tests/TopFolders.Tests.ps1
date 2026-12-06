@@ -1,38 +1,40 @@
-$repoRoot = Split-Path -Parent $PSScriptRoot
-. (Join-Path $repoRoot 'Sapwood.ps1')
+BeforeAll {
+    $repoRoot = Split-Path -Parent $PSScriptRoot
+    . (Join-Path $repoRoot 'Sapwood.ps1')
 
-Invoke-SapwoodPreflight -TestOverride @{
-    SkipStaCheck = $true
-}
-
-function Get-TopFolderPaths {
-    param($Grid)
-
-    $paths = [System.Collections.Generic.List[string]]::new()
-    foreach ($row in @($Grid.ItemsSource)) {
-        if ($null -eq $row) {
-            continue
-        }
-
-        if ($row -is [System.Collections.IDictionary]) {
-            $null = $paths.Add([string]$row['Path'])
-        }
-        else {
-            $null = $paths.Add([string]$row.Path)
-        }
+    Invoke-SapwoodPreflight -TestOverride @{
+        SkipStaCheck = $true
     }
 
-    return $paths
-}
+    function Get-TopFolderPaths {
+        param($Grid)
 
-function Select-TopFoldersScope {
-    param(
-        $Window,
-        [int] $SelectedIndex
-    )
+        $paths = [System.Collections.Generic.List[string]]::new()
+        foreach ($row in @($Grid.ItemsSource)) {
+            if ($null -eq $row) {
+                continue
+            }
 
-    $combo = Get-SapwoodMainWindowNamedElement -Window $Window -Name 'TopFoldersScopeComboBox'
-    $combo.SelectedIndex = $SelectedIndex
+            if ($row -is [System.Collections.IDictionary]) {
+                $null = $paths.Add([string]$row['Path'])
+            }
+            else {
+                $null = $paths.Add([string]$row.Path)
+            }
+        }
+
+        return $paths
+    }
+
+    function Select-TopFoldersScope {
+        param(
+            $Window,
+            [int] $SelectedIndex
+        )
+
+        $combo = Get-SapwoodMainWindowNamedElement -Window $Window -Name 'TopFoldersScopeComboBox'
+        $combo.SelectedIndex = $SelectedIndex
+    }
 }
 
 Describe 'Top Folders scopes' {
@@ -67,8 +69,8 @@ Describe 'Top Folders scopes' {
         $directPath = Get-FolderPath -Model $model -Index $direct
         $holderPath = Get-FolderPath -Model $model -Index $holder
         $paths = @($view.Rows | ForEach-Object { [string]$_['Path'] })
-        ([array]::IndexOf($paths, $directPath) -lt [array]::IndexOf($paths, $holderPath)) | Should Be $true
-        $view.Rows[0]['OwnLogicalBytes'] | Should Be ($oneMib * 20)
+        ([array]::IndexOf($paths, $directPath) -lt [array]::IndexOf($paths, $holderPath)) | Should -Be $true
+        $view.Rows[0]['OwnLogicalBytes'] | Should -Be ($oneMib * 20)
     }
 
     It 'ranks 50000 zero-byte own files ahead of a folder with fewer larger files' {
@@ -86,9 +88,9 @@ Describe 'Top Folders scopes' {
             -Scope $script:SapwoodTopFoldersScope_MostOwnFiles `
             -ScanState $script:SapwoodScanState_Completed
 
-        $view.Rows[0]['FolderIndex'] | Should Be $many
-        $view.Rows[0]['OwnFiles'] | Should Be 50000
-        $view.Rows[0]['OwnLogicalBytes'] | Should Be 0L
+        $view.Rows[0]['FolderIndex'] | Should -Be $many
+        $view.Rows[0]['OwnFiles'] | Should -Be 50000
+        $view.Rows[0]['OwnLogicalBytes'] | Should -Be 0L
     }
 
     It 'excludes an access-denied folder and the open folder ancestors while scanning' {
@@ -107,10 +109,10 @@ Describe 'Top Folders scopes' {
             -OpenFolderIndex $openChild
 
         $paths = @($view.Rows | ForEach-Object { [string]$_['Path'] })
-        $paths.Count | Should Be 1
-        $paths[0] | Should Be (Get-FolderPath -Model $model -Index $closedLeaf)
-        $view.BannerText | Should Match 'open folder'
-        $view.QualifiedCount | Should Be 1
+        $paths.Count | Should -Be 1
+        $paths[0] | Should -Be (Get-FolderPath -Model $model -Index $closedLeaf)
+        $view.BannerText | Should -Match 'open folder'
+        $view.QualifiedCount | Should -Be 1
     }
 
     It 'shows 1000 rows and a banner of 1500 empty folders' {
@@ -132,14 +134,14 @@ Describe 'Top Folders scopes' {
         Select-TopFoldersScope -Window $window -SelectedIndex 2
 
         $grid = Get-SapwoodMainWindowNamedElement -Window $window -Name 'TopFoldersGrid'
-        @(Get-TopFolderPaths -Grid $grid).Count | Should Be $script:SapwoodTopFoldersMaxRows
+        @(Get-TopFolderPaths -Grid $grid).Count | Should -Be $script:SapwoodTopFoldersMaxRows
         $banner = Get-SapwoodMainWindowNamedElement -Window $window -Name 'TopFoldersBannerText'
-        $banner.Text | Should Match '1,500 empty folders \(showing 1,000\)'
-        (@(Get-TopFolderPaths -Grid $grid))[0] | Should Be 'C:\ScanRoot\e0000'
+        $banner.Text | Should -Match '1,500 empty folders \(showing 1,000\)'
+        (@(Get-TopFolderPaths -Grid $grid))[0] | Should -Be 'C:\ScanRoot\e0000'
 
         $ctx.ScanState = $script:SapwoodScanState_Scanning
         Update-SapwoodTopFoldersTabPresentation -Window $window
-        $tab.Header | Should Be 'Top Folders (provisional)'
+        $tab.Header | Should -Be 'Top Folders (provisional)'
     }
 
     It 'does not recompute on a scanning state refresh until Refresh is clicked' {
@@ -160,13 +162,13 @@ Describe 'Top Folders scopes' {
         $tabControl.SelectedItem = $tab
 
         $grid = Get-SapwoodMainWindowNamedElement -Window $window -Name 'TopFoldersGrid'
-        (@(Get-TopFolderPaths -Grid $grid))[0] | Should Be 'C:\ScanRoot\second'
+        (@(Get-TopFolderPaths -Grid $grid))[0] | Should -Be 'C:\ScanRoot\second'
 
         $ctx.UiModelLists.FolderOwnLogicalBytes[$first] = 100L
         Update-SapwoodUiScanStatePresentation -Window $window
-        (@(Get-TopFolderPaths -Grid $grid))[0] | Should Be 'C:\ScanRoot\second'
+        (@(Get-TopFolderPaths -Grid $grid))[0] | Should -Be 'C:\ScanRoot\second'
 
         Invoke-SapwoodUiRefreshTopFolders -Window $window
-        (@(Get-TopFolderPaths -Grid $grid))[0] | Should Be 'C:\ScanRoot\first'
+        (@(Get-TopFolderPaths -Grid $grid))[0] | Should -Be 'C:\ScanRoot\first'
     }
 }

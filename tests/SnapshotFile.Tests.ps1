@@ -1,20 +1,22 @@
-$repoRoot = Split-Path -Parent $PSScriptRoot
-. (Join-Path $repoRoot 'Sapwood.ps1')
+BeforeAll {
+    $repoRoot = Split-Path -Parent $PSScriptRoot
+    . (Join-Path $repoRoot 'Sapwood.ps1')
+}
 
 Describe 'Get-SapwoodSuggestedSnapshotFileName' {
     It 'uses server-share for a UNC root and the drive letter for a drive root' {
         $unc = Get-SapwoodSuggestedSnapshotFileName -RootPath '\\srv\share\proj' -Timestamp ([datetime]'2026-10-22T21:18:00')
-        $unc | Should Be 'Sapwood_srv-share_20261022-2118.fsnap'
-        $unc | Should Match '^Sapwood_srv-share_'
+        $unc | Should -Be 'Sapwood_srv-share_20261022-2118.fsnap'
+        $unc | Should -Match '^Sapwood_srv-share_'
 
         $drive = Get-SapwoodSuggestedSnapshotFileName -RootPath 'D:\' -Timestamp ([datetime]'2026-10-22T21:18:00')
-        $drive | Should Be 'Sapwood_D_20261022-2118.fsnap'
-        $drive | Should Match '^Sapwood_D_'
+        $drive | Should -Be 'Sapwood_D_20261022-2118.fsnap'
+        $drive | Should -Match '^Sapwood_D_'
     }
 
     It 'replaces invalid file name characters in the leaf' {
         $name = Get-SapwoodSuggestedSnapshotFileName -RootPath 'D:\proj:name' -Timestamp ([datetime]'2026-10-22T01:02:00')
-        $name | Should Be 'Sapwood_proj_name_20261022-0102.fsnap'
+        $name | Should -Be 'Sapwood_proj_name_20261022-0102.fsnap'
     }
 }
 
@@ -57,25 +59,25 @@ Describe 'Write-SapwoodSnapshotFile' {
             }
 
             $fileBytes = [System.IO.File]::ReadAllBytes($path)
-            $fileBytes[0] | Should Be 0xEF
-            $fileBytes[1] | Should Be 0xBB
-            $fileBytes[2] | Should Be 0xBF
+            $fileBytes[0] | Should -Be 0xEF
+            $fileBytes[1] | Should -Be 0xBB
+            $fileBytes[2] | Should -Be 0xBF
 
             $text = [System.IO.File]::ReadAllText($path, [System.Text.UTF8Encoding]::new($true))
-            $text.Contains("`n") | Should Be $true
-            $text -notmatch "(?<!\r)`n" | Should Be $true
-            $text.Contains("'-old") | Should Be $false
-            $text.Contains('-old,42,') | Should Be $true
-            $text.Contains('-old\leaf,') | Should Be $true
-            $text.Contains('"a,b""c"') | Should Be $true
-            $text.Contains('# SapwoodSnapshot: 1') | Should Be $true
-            $text.Contains('# Folders') | Should Be $true
-            $text.Contains('# Extensions') | Should Be $true
-            $text.Contains('# AgeBucketDays: 30,365,1095') | Should Be $true
-            $text.Contains('# AgeFutureToleranceDays: 1') | Should Be $true
-            $text.Contains('(none),1,1') | Should Be $true
-            $text.Contains('.txt,10,2') | Should Be $true
-            $text.Contains('.,') | Should Be $true
+            $text.Contains("`n") | Should -Be $true
+            $text -notmatch "(?<!\r)`n" | Should -Be $true
+            $text.Contains("'-old") | Should -Be $false
+            $text.Contains('-old,42,') | Should -Be $true
+            $text.Contains('-old\leaf,') | Should -Be $true
+            $text.Contains('"a,b""c"') | Should -Be $true
+            $text.Contains('# SapwoodSnapshot: 1') | Should -Be $true
+            $text.Contains('# Folders') | Should -Be $true
+            $text.Contains('# Extensions') | Should -Be $true
+            $text.Contains('# AgeBucketDays: 30,365,1095') | Should -Be $true
+            $text.Contains('# AgeFutureToleranceDays: 1') | Should -Be $true
+            $text.Contains('(none),1,1') | Should -Be $true
+            $text.Contains('.txt,10,2') | Should -Be $true
+            $text.Contains('.,') | Should -Be $true
         }
         finally {
             if (Test-Path -LiteralPath $tempDir) {
@@ -133,41 +135,41 @@ Describe 'Read-SapwoodSnapshotFile' {
             }
 
             $snapshot = Read-SapwoodSnapshotFile -Path $path
-            $snapshot.SapwoodSnapshot | Should Be '1'
-            $snapshot.RootPath | Should Be 'D:\data'
-            $snapshot.PartialResults | Should Be $false
-            $snapshot.ExtensionTruncated | Should Be $true
-            $snapshot.ScanId | Should Be 'scan-1'
-            $snapshot.ScanIdentity | Should Be 'host'
-            $snapshot.AllocationCapability | Should Be 'Unavailable'
+            $snapshot.SapwoodSnapshot | Should -Be '1'
+            $snapshot.RootPath | Should -Be 'D:\data'
+            $snapshot.PartialResults | Should -Be $false
+            $snapshot.ExtensionTruncated | Should -Be $true
+            $snapshot.ScanId | Should -Be 'scan-1'
+            $snapshot.ScanIdentity | Should -Be 'host'
+            $snapshot.AllocationCapability | Should -Be 'Unavailable'
 
             $folders = @($snapshot.Folders)
-            $folders.Count | Should Be 4
-            $folders[0].RelativePath | Should Be '.'
-            $folders[1].RelativePath | Should Be '-old'
-            $folders[1].SubtreeLogicalBytes | Should Be ([long]42)
-            $folders[1].SubtreeFolderCount | Should Be ([long]1)
-            $folders[1].OwnLogicalBytes | Should Be ([long]9)
-            $folders[1].OwnFileCount | Should Be ([long]3)
-            $folders[1].Age0Bytes | Should Be ([long]1)
-            $folders[1].Age1Bytes | Should Be ([long]2)
-            $folders[1].Age2Bytes | Should Be ([long]3)
-            $folders[1].Age3Bytes | Should Be ([long]4)
-            $folders[1].AgeUnknownBytes | Should Be ([long]5)
-            $folders[1].Status | Should Be ''
-            $folders[2].RelativePath | Should Be 'a,b"c'
-            $folders[2].Status | Should Be '0x01'
-            $folders[3].RelativePath | Should Be '-old\leaf'
-            $folders[3].NewestWriteUtcTicks | Should Be ([long]7)
+            $folders.Count | Should -Be 4
+            $folders[0].RelativePath | Should -Be '.'
+            $folders[1].RelativePath | Should -Be '-old'
+            $folders[1].SubtreeLogicalBytes | Should -Be ([long]42)
+            $folders[1].SubtreeFolderCount | Should -Be ([long]1)
+            $folders[1].OwnLogicalBytes | Should -Be ([long]9)
+            $folders[1].OwnFileCount | Should -Be ([long]3)
+            $folders[1].Age0Bytes | Should -Be ([long]1)
+            $folders[1].Age1Bytes | Should -Be ([long]2)
+            $folders[1].Age2Bytes | Should -Be ([long]3)
+            $folders[1].Age3Bytes | Should -Be ([long]4)
+            $folders[1].AgeUnknownBytes | Should -Be ([long]5)
+            $folders[1].Status | Should -Be ''
+            $folders[2].RelativePath | Should -Be 'a,b"c'
+            $folders[2].Status | Should -Be '0x01'
+            $folders[3].RelativePath | Should -Be '-old\leaf'
+            $folders[3].NewestWriteUtcTicks | Should -Be ([long]7)
 
             $extensions = @($snapshot.Extensions)
-            $extensions.Count | Should Be 2
-            $extensions[0].Extension | Should Be '(none)'
-            $extensions[0].LogicalBytes | Should Be ([long]1)
-            $extensions[0].FileCount | Should Be ([long]1)
-            $extensions[1].Extension | Should Be '.txt'
-            $extensions[1].LogicalBytes | Should Be ([long]10)
-            $extensions[1].FileCount | Should Be ([long]2)
+            $extensions.Count | Should -Be 2
+            $extensions[0].Extension | Should -Be '(none)'
+            $extensions[0].LogicalBytes | Should -Be ([long]1)
+            $extensions[0].FileCount | Should -Be ([long]1)
+            $extensions[1].Extension | Should -Be '.txt'
+            $extensions[1].LogicalBytes | Should -Be ([long]10)
+            $extensions[1].FileCount | Should -Be ([long]2)
         }
         finally {
             if (Test-Path -LiteralPath $tempDir) {
@@ -195,11 +197,11 @@ Describe 'Read-SapwoodSnapshotFile' {
 
             $snapshot = Read-SapwoodSnapshotFile -Path $path
             $folders = @($snapshot.Folders)
-            $folders.Count | Should Be 1
-            $folders[0].RelativePath | Should Be ("a,b`"c" + "`r`n" + 'line')
-            $folders[0].SubtreeLogicalBytes | Should Be ([long]1)
-            $folders[0].Status | Should Be '0x01'
-            @($snapshot.Extensions)[0].Extension | Should Be '(none)'
+            $folders.Count | Should -Be 1
+            $folders[0].RelativePath | Should -Be ("a,b`"c" + "`r`n" + 'line')
+            $folders[0].SubtreeLogicalBytes | Should -Be ([long]1)
+            $folders[0].Status | Should -Be '0x01'
+            @($snapshot.Extensions)[0].Extension | Should -Be '(none)'
         }
         finally {
             if (Test-Path -LiteralPath $tempDir) {
@@ -215,7 +217,7 @@ Describe 'Read-SapwoodSnapshotFile' {
             $path = Join-Path $tempDir 'v2.fsnap'
             $body = "# SapwoodSnapshot: 2`r`n# Folders`r`n.,0,0,0,0,0,0,0,0,0,0,0,`r`n# Extensions`r`n"
             [System.IO.File]::WriteAllText($path, $body, [System.Text.UTF8Encoding]::new($true))
-            { Read-SapwoodSnapshotFile -Path $path } | Should Throw "Unsupported SapwoodSnapshot version '2'"
+            { Read-SapwoodSnapshotFile -Path $path } | Should -Throw "*Unsupported SapwoodSnapshot version '2'*"
         }
         finally {
             if (Test-Path -LiteralPath $tempDir) {
@@ -231,7 +233,7 @@ Describe 'Read-SapwoodSnapshotFile' {
             $path = Join-Path $tempDir 'nover.fsnap'
             $body = "# ScanId: x`r`n# Folders`r`n.,0,0,0,0,0,0,0,0,0,0,0,`r`n# Extensions`r`n"
             [System.IO.File]::WriteAllText($path, $body, [System.Text.UTF8Encoding]::new($true))
-            { Read-SapwoodSnapshotFile -Path $path } | Should Throw 'missing SapwoodSnapshot version'
+            { Read-SapwoodSnapshotFile -Path $path } | Should -Throw '*missing SapwoodSnapshot version*'
         }
         finally {
             if (Test-Path -LiteralPath $tempDir) {
@@ -247,7 +249,7 @@ Describe 'Read-SapwoodSnapshotFile' {
             $path = Join-Path $tempDir 'cols.fsnap'
             $body = "# SapwoodSnapshot: 1`r`n# Folders`r`n.,0,0,0,0,0,0,0,0,0,0,0`r`n# Extensions`r`n"
             [System.IO.File]::WriteAllText($path, $body, [System.Text.UTF8Encoding]::new($true))
-            { Read-SapwoodSnapshotFile -Path $path } | Should Throw 'Folder row on line 3 has 12 columns'
+            { Read-SapwoodSnapshotFile -Path $path } | Should -Throw '*Folder row on line 3 has 12 columns*'
         }
         finally {
             if (Test-Path -LiteralPath $tempDir) {
@@ -263,7 +265,7 @@ Describe 'Read-SapwoodSnapshotFile' {
             $path = Join-Path $tempDir 'quote.fsnap'
             $body = "# SapwoodSnapshot: 1`r`n# Folders`r`n`"abc,0,0,0,0,0,0,0,0,0,0,0,`r`n# Extensions`r`n"
             [System.IO.File]::WriteAllText($path, $body, [System.Text.UTF8Encoding]::new($true))
-            { Read-SapwoodSnapshotFile -Path $path } | Should Throw 'Unterminated quote on line 3'
+            { Read-SapwoodSnapshotFile -Path $path } | Should -Throw '*Unterminated quote on line 3*'
         }
         finally {
             if (Test-Path -LiteralPath $tempDir) {

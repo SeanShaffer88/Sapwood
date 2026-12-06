@@ -1,34 +1,36 @@
-$repoRoot = Split-Path -Parent $PSScriptRoot
-. (Join-Path $repoRoot 'Sapwood.ps1')
+BeforeAll {
+    $repoRoot = Split-Path -Parent $PSScriptRoot
+    . (Join-Path $repoRoot 'Sapwood.ps1')
 
-Invoke-SapwoodPreflight -TestOverride @{
-    SkipStaCheck = $true
-}
-
-function Get-SapwoodExplorerArgumentList {
-    param(
-        [System.Diagnostics.ProcessStartInfo] $ProcessStartInfo
-    )
-
-    $collected = @()
-    foreach ($entry in $ProcessStartInfo.ArgumentList) {
-        $collected += [string]$entry
+    Invoke-SapwoodPreflight -TestOverride @{
+        SkipStaCheck = $true
     }
 
-    return $collected
-}
+    function Get-SapwoodExplorerArgumentList {
+        param(
+            [System.Diagnostics.ProcessStartInfo] $ProcessStartInfo
+        )
 
-function New-PathActionTestModel {
-    $model = New-SapwoodCompactModel -RootFolderName 'C:\ScanRoot'
-    $null = AddFolder -Model $model -Name 'data' -ParentIndex 0
-    $null = AddFile -Model $model -Name 'target.bin' -ParentFolderIndex 0 `
-        -LogicalBytes ([long]900) -AllocatedBytes $script:SapwoodAllocatedBytesUnknown `
-        -UtcTicks ([long]1) -Flags ([byte]0)
-    $model.FolderSubtreeLogicalBytes[0] = [long]900
-    $model.FolderOwnFileStartIndices[0] = 0
-    $model.FolderChildFolderStartIndices[0] = 1
-    $model.FolderChildFolderCounts[0] = 1
-    return $model
+        $collected = @()
+        foreach ($entry in $ProcessStartInfo.ArgumentList) {
+            $collected += [string]$entry
+        }
+
+        return $collected
+    }
+
+    function New-PathActionTestModel {
+        $model = New-SapwoodCompactModel -RootFolderName 'C:\ScanRoot'
+        $null = AddFolder -Model $model -Name 'data' -ParentIndex 0
+        $null = AddFile -Model $model -Name 'target.bin' -ParentFolderIndex 0 `
+            -LogicalBytes ([long]900) -AllocatedBytes $script:SapwoodAllocatedBytesUnknown `
+            -UtcTicks ([long]1) -Flags ([byte]0)
+        $model.FolderSubtreeLogicalBytes[0] = [long]900
+        $model.FolderOwnFileStartIndices[0] = 0
+        $model.FolderChildFolderStartIndices[0] = 1
+        $model.FolderChildFolderCounts[0] = 1
+        return $model
+    }
 }
 
 Describe 'Path action toolbar' {
@@ -36,8 +38,8 @@ Describe 'Path action toolbar' {
         $window = New-SapwoodMainWindow
         $openButton = Get-SapwoodMainWindowNamedElement -Window $window -Name 'OpenInExplorerButton'
         $copyButton = Get-SapwoodMainWindowNamedElement -Window $window -Name 'CopyPathButton'
-        $openButton.IsEnabled | Should Be $false
-        $copyButton.IsEnabled | Should Be $false
+        $openButton.IsEnabled | Should -Be $false
+        $copyButton.IsEnabled | Should -Be $false
     }
 
     It 'copies reconstructed file path from folder details grid selection' {
@@ -57,12 +59,12 @@ Describe 'Path action toolbar' {
             SetClipboardText = { param($Text) $script:CapturedClipboardText = [string]$Text }
         }
 
-        $copyResult.Copied | Should Be $true
-        $script:CapturedClipboardText | Should Be 'C:\ScanRoot\target.bin'
+        $copyResult.Copied | Should -Be $true
+        $script:CapturedClipboardText | Should -Be 'C:\ScanRoot\target.bin'
 
         for ($attempt = 0; $attempt -lt 5; $attempt++) {
             try {
-                [System.Windows.Clipboard]::GetText() | Should Be 'C:\ScanRoot\target.bin'
+                [System.Windows.Clipboard]::GetText() | Should -Be 'C:\ScanRoot\target.bin'
                 break
             }
             catch {
@@ -95,8 +97,8 @@ Describe 'Path action toolbar' {
             ProcessStartCallback     = { param($Psi) $script:CapturedProcessStartInfo = $Psi }
         }
 
-        $openResult.Invoked | Should Be $true
-        $openResult.Result.Success | Should Be $true
-        Get-SapwoodExplorerArgumentList -ProcessStartInfo $script:CapturedProcessStartInfo | Should Be @('/select,', $expectedPath)
+        $openResult.Invoked | Should -Be $true
+        $openResult.Result.Success | Should -Be $true
+        Get-SapwoodExplorerArgumentList -ProcessStartInfo $script:CapturedProcessStartInfo | Should -Be @('/select,', $expectedPath)
     }
 }

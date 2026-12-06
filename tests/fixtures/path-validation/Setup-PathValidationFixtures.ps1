@@ -9,13 +9,38 @@ param(
 
 $ErrorActionPreference = 'Stop'
 
+function Write-SapwoodFixtureText {
+    # Fixture trees are committed with LF endings and UTF-8 without a BOM, which
+    # is exactly what Set-Content -Encoding utf8 produces on Linux and macOS. On
+    # Windows the same call emits CRLF, so a test run left tracked fixtures dirty
+    # and the repository integrity gate judged the rewritten bytes instead of the
+    # committed ones. Every fixture write goes through here so all platforms
+    # produce byte-identical fixtures. See AUDIT.md finding F17.
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)]
+        [string] $LiteralPath,
+
+        [Parameter(Mandatory)]
+        [AllowEmptyString()]
+        [string] $Text
+    )
+
+    $normalised = $Text -replace "`r`n", "`n"
+    if (-not $normalised.EndsWith("`n")) {
+        $normalised += "`n"
+    }
+
+    [System.IO.File]::WriteAllText($LiteralPath, $normalised, [System.Text.UTF8Encoding]::new($false))
+}
+
 $validRoot = Join-Path $FixtureRoot 'path-validation/valid-root'
 $junctionRoot = Join-Path $FixtureRoot 'path-validation/junction-root'
 $symlinkRoot = Join-Path $FixtureRoot 'path-validation/symlink-root'
 
 if (-not (Test-Path -LiteralPath $validRoot)) {
     $null = New-Item -ItemType Directory -Path $validRoot -Force
-    Set-Content -LiteralPath (Join-Path $validRoot 'marker.txt') -Value 'path-validation-fixture' -Encoding utf8
+    Write-SapwoodFixtureText -LiteralPath (Join-Path $validRoot 'marker.txt') -Text 'path-validation-fixture'
 }
 
 if (Test-Path -LiteralPath $junctionRoot) {

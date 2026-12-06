@@ -5414,6 +5414,7 @@ function Update-SapwoodAutoScanSmokeWatch {
             $Timer.Stop()
         }
         catch {
+            # Stopping the timer cannot make the smoke result worse, and the outer catch reports the real failure below.
         }
 
         [Console]::Error.WriteLine($_.Exception.Message)
@@ -5421,6 +5422,7 @@ function Update-SapwoodAutoScanSmokeWatch {
             $Window.Close()
         }
         catch {
+            # Closing the window is best effort here; the failure is already on stderr.
         }
     }
 }
@@ -5733,6 +5735,7 @@ function Get-SapwoodHelpAboutText {
             }
         }
         catch {
+            # The runtime section is optional: without it the help text omits this session's scan identity and nothing else changes.
         }
     }
 
@@ -6856,6 +6859,7 @@ function Test-SapwoodUiExplorerTargetIsFile {
         }
     }
     catch {
+        # A path .NET will not classify takes the file answer below; the reveal that consumes it reports its own failure.
     }
 
     return $true
@@ -8798,6 +8802,7 @@ function Complete-SapwoodUiHostedScan {
             $session.PowerShell.Dispose()
         }
         catch {
+            # Teardown: a dispose failure must not stop the runspace and cancellation cleanup that follow.
         }
 
         $session.PowerShell = $null
@@ -8810,12 +8815,14 @@ function Complete-SapwoodUiHostedScan {
             }
         }
         catch {
+            # Teardown: the runspace may already be faulted, and Dispose below still runs.
         }
 
         try {
             $session.Runspace.Dispose()
         }
         catch {
+            # Teardown: the reference is dropped on the next line either way.
         }
 
         $session.Runspace = $null
@@ -8826,6 +8833,7 @@ function Complete-SapwoodUiHostedScan {
             $ctx.CancellationSource.Dispose()
         }
         catch {
+            # Teardown: disposing the cancellation source is best effort.
         }
 
         $ctx.CancellationSource = $null
@@ -8911,6 +8919,7 @@ function Start-SapwoodUiHostedScan {
             $cts.Dispose()
         }
         catch {
+            # The worker failed to start and the catch below reports that; disposing the source must not mask it.
         }
 
         $message = $_.Exception.Message
@@ -9014,6 +9023,7 @@ function Stop-SapwoodUiQueueDrainTimer {
             $ctx.DrainTimer.Stop()
         }
         catch {
+            # Teardown: the timer reference is dropped on the next line whether or not it stops cleanly.
         }
 
         $ctx.DrainTimer = $null
@@ -14893,6 +14903,7 @@ function Select-SapwoodFolderInTree {
         $targetItem.BringIntoView()
     }
     catch {
+        # Selection is already set above; scrolling the row into view is cosmetic.
     }
 
     $ctx.SelectedFolderIndex = $targetIndex
@@ -15384,6 +15395,7 @@ function Close-SapwoodUiHostedScan {
             $ctx.CancellationSource.Cancel()
         }
         catch {
+            # Closing: Cancel throws if the source is already disposed, and the close continues either way.
         }
     }
 
@@ -15400,6 +15412,7 @@ function Close-SapwoodUiHostedScan {
             $null = $session.PowerShell.BeginStop($null, $null)
         }
         catch {
+            # Closing: BeginStop is a nudge, and BeginStopIssued is set below whether or not it landed.
         }
 
         $ctx.BeginStopIssued = $true
@@ -20471,6 +20484,7 @@ function New-SapwoodCompareWindow {
             }
         }
         catch {
+            # Ownership is cosmetic: a compare window with no owner is still usable.
         }
     }
 
@@ -20563,6 +20577,7 @@ function Show-SapwoodCompareWindow {
             }
         }
         catch {
+            # If the existing window cannot be activated, the code below creates a new one instead.
         }
     }
 
@@ -20579,6 +20594,7 @@ function Show-SapwoodCompareWindow {
             $ctx.CompareWindow = $null
         }
         catch {
+            # The window has already closed; clearing the reference is best effort.
         }
     }.GetNewClosure()
     $window.Add_Closed($closed)
@@ -20651,6 +20667,7 @@ function Invoke-SapwoodDisposeUiShutdownResources {
                     $value.Clear()
                 }
                 catch {
+                    # Shutdown: a collection that refuses to clear is discarded with the window on the next lines.
                 }
             }
         }
@@ -20661,6 +20678,7 @@ function Invoke-SapwoodDisposeUiShutdownResources {
             $ctx.UiIssueSamples.Clear()
         }
         catch {
+            # Shutdown: the samples are discarded with the context, so a clear failure changes nothing.
         }
     }
 
@@ -20669,6 +20687,7 @@ function Invoke-SapwoodDisposeUiShutdownResources {
             $ctx.FolderTreeItems.Clear()
         }
         catch {
+            # Shutdown: the tree items are discarded with the window.
         }
     }
 
@@ -20677,6 +20696,7 @@ function Invoke-SapwoodDisposeUiShutdownResources {
             $ctx.FolderTreeMaterialized.Clear()
         }
         catch {
+            # Shutdown: the materialized set is discarded with the window.
         }
     }
 
@@ -20687,6 +20707,7 @@ function Invoke-SapwoodDisposeUiShutdownResources {
             }
         }
         catch {
+            # Shutdown: the queue may already be completed or faulted, and nothing waits on it after this.
         }
     }
 

@@ -1,9 +1,11 @@
-$repoRoot = Split-Path -Parent $PSScriptRoot
-$fixturesRoot = Join-Path $PSScriptRoot 'fixtures'
+BeforeAll {
+    $repoRoot = Split-Path -Parent $PSScriptRoot
+    $fixturesRoot = Join-Path $PSScriptRoot 'fixtures'
 
-. (Join-Path $repoRoot 'Sapwood.ps1')
-. (Join-Path $fixturesRoot 'Common-FixtureHelpers.ps1')
-. (Join-Path $fixturesRoot 'Common-SliceInvariantHelpers.ps1')
+    . (Join-Path $repoRoot 'Sapwood.ps1')
+    . (Join-Path $fixturesRoot 'Common-FixtureHelpers.ps1')
+    . (Join-Path $fixturesRoot 'Common-SliceInvariantHelpers.ps1')
+}
 
 Describe 'slice range helpers (reader rule)' {
     It 'returns only the synced contiguous own-file run when UI lists lag worker counts' {
@@ -21,12 +23,12 @@ Describe 'slice range helpers (reader rule)' {
         $ui.FileUtcTicks.RemoveAt(1)
         $ui.FileFlagsBytes.RemoveAt(1)
 
-        $ui.FileNames.Count | Should Be 1
-        [int]$ui.FolderOwnFileCounts[0] | Should Be 2
+        $ui.FileNames.Count | Should -Be 1
+        [int]$ui.FolderOwnFileCounts[0] | Should -Be 2
 
         $range = Get-SapwoodOwnFileRange -ModelLists $ui -FolderIndex 0
-        [int]$range[0] | Should Be 0
-        [int]$range[1] | Should Be 1
+        [int]$range[0] | Should -Be 0
+        [int]$range[1] | Should -Be 1
     }
 
     It 'returns only the synced contiguous child-folder run when UI folder lists lag worker counts' {
@@ -50,12 +52,12 @@ Describe 'slice range helpers (reader rule)' {
         $ui.FolderCompressedSparseCounts.RemoveAt(2)
         $ui.FolderStatusBytes.RemoveAt(2)
 
-        $ui.FolderNames.Count | Should Be 2
-        [int]$ui.FolderChildFolderCounts[0] | Should Be 2
+        $ui.FolderNames.Count | Should -Be 2
+        [int]$ui.FolderChildFolderCounts[0] | Should -Be 2
 
         $range = Get-SapwoodChildFolderRange -ModelLists $ui -FolderIndex 0
-        [int]$range[0] | Should Be 1
-        [int]$range[1] | Should Be 1
+        [int]$range[0] | Should -Be 1
+        [int]$range[1] | Should -Be 1
     }
 
     It 'after a headless standard-tree scan, reader ranges match contiguous parent-index slices' {

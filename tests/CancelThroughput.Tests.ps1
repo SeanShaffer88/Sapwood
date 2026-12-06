@@ -1,63 +1,64 @@
-$repoRoot = Split-Path -Parent $PSScriptRoot
-$fixturesRoot = Join-Path $PSScriptRoot 'fixtures'
+BeforeAll {
+    $repoRoot = Split-Path -Parent $PSScriptRoot
+    $fixturesRoot = Join-Path $PSScriptRoot 'fixtures'
 
-. (Join-Path $repoRoot 'Sapwood.ps1')
-. (Join-Path $fixturesRoot 'Common-FixtureHelpers.ps1')
+    . (Join-Path $repoRoot 'Sapwood.ps1')
+    . (Join-Path $fixturesRoot 'Common-FixtureHelpers.ps1')
 
-function Get-SapwoodModelLogicalTotal {
-    param($Model)
+    function Get-SapwoodModelLogicalTotal {
+        param($Model)
 
-    [long] $sum = 0
-    $fileCount = GetFileCount -Model $Model
-    for ($i = 0; $i -lt $fileCount; $i++) {
-        $sum += [long]$Model.FileLogicalBytes[$i]
+        [long] $sum = 0
+        $fileCount = GetFileCount -Model $Model
+        for ($i = 0; $i -lt $fileCount; $i++) {
+            $sum += [long]$Model.FileLogicalBytes[$i]
+        }
+
+        return $sum
     }
 
-    return $sum
-}
+    function Get-SapwoodModelOwnLogicalTotal {
+        param($Model)
 
-function Get-SapwoodModelOwnLogicalTotal {
-    param($Model)
+        [long] $sum = 0
+        $folderCount = GetFolderCount -Model $Model
+        for ($i = 0; $i -lt $folderCount; $i++) {
+            $sum += [long]$Model.FolderOwnLogicalBytes[$i]
+        }
 
-    [long] $sum = 0
-    $folderCount = GetFolderCount -Model $Model
-    for ($i = 0; $i -lt $folderCount; $i++) {
-        $sum += [long]$Model.FolderOwnLogicalBytes[$i]
+        return $sum
     }
 
-    return $sum
-}
+    function New-SapwoodCancelThroughputRunspaceWorker {
+        param(
+            [Parameter(Mandatory)]
+            [string] $RepoRoot,
 
-function New-SapwoodCancelThroughputRunspaceWorker {
-    param(
-        [Parameter(Mandatory)]
-        [string] $RepoRoot,
+            [Parameter(Mandatory)]
+            [string] $TreeRoot,
 
-        [Parameter(Mandatory)]
-        [string] $TreeRoot,
+            [Parameter(Mandatory)]
+            [System.Threading.CancellationToken] $CancellationToken,
 
-        [Parameter(Mandatory)]
-        [System.Threading.CancellationToken] $CancellationToken,
+            [Parameter(Mandatory)]
+            [System.Threading.ManualResetEventSlim] $ReachedTriggerEvent,
 
-        [Parameter(Mandatory)]
-        [System.Threading.ManualResetEventSlim] $ReachedTriggerEvent,
+            [Parameter(Mandatory)]
+            [System.Threading.ManualResetEventSlim] $CancelIssuedEvent,
 
-        [Parameter(Mandatory)]
-        [System.Threading.ManualResetEventSlim] $CancelIssuedEvent,
+            [Parameter(Mandatory)]
+            [int] $TriggerEntry
+        )
 
-        [Parameter(Mandatory)]
-        [int] $TriggerEntry
-    )
+        $runspace = [runspacefactory]::CreateRunspace()
+        $runspace.ApartmentState = [System.Threading.ApartmentState]::MTA
+        $runspace.ThreadOptions = [System.Management.Automation.Runspaces.PSThreadOptions]::UseNewThread
+        $runspace.Open()
 
-    $runspace = [runspacefactory]::CreateRunspace()
-    $runspace.ApartmentState = [System.Threading.ApartmentState]::MTA
-    $runspace.ThreadOptions = [System.Management.Automation.Runspaces.PSThreadOptions]::UseNewThread
-    $runspace.Open()
-
-    # Handshake: at TriggerEntry the worker signals the test and pauses until the test has issued
-    # the cancel, so the request is guaranteed to land while this directory is still enumerating,
-    # independent of how fast the scan runs on the host.
-    $workerScript = @'
+        # Handshake: at TriggerEntry the worker signals the test and pauses until the test has issued
+        # the cancel, so the request is guaranteed to land while this directory is still enumerating,
+        # independent of how fast the scan runs on the host.
+        $workerScript = @'
 param($RepoRoot, $TreeRoot, $CancellationToken, $ReachedTriggerEvent, $CancelIssuedEvent, $TriggerEntry)
 . (Join-Path $RepoRoot 'Sapwood.ps1')
 $onEntryProcessed = {
@@ -70,43 +71,44 @@ $onEntryProcessed = {
 Invoke-SapwoodHeadlessScan -RootPath $TreeRoot -CancellationToken $CancellationToken -OnEntryProcessed $onEntryProcessed
 '@
 
-    $powershell = [powershell]::Create()
-    $powershell.Runspace = $runspace
-    $null = $powershell.AddScript($workerScript)
-    $null = $powershell.AddArgument($RepoRoot)
-    $null = $powershell.AddArgument($TreeRoot)
-    $null = $powershell.AddArgument($CancellationToken)
-    $null = $powershell.AddArgument($ReachedTriggerEvent)
-    $null = $powershell.AddArgument($CancelIssuedEvent)
-    $null = $powershell.AddArgument($TriggerEntry)
+        $powershell = [powershell]::Create()
+        $powershell.Runspace = $runspace
+        $null = $powershell.AddScript($workerScript)
+        $null = $powershell.AddArgument($RepoRoot)
+        $null = $powershell.AddArgument($TreeRoot)
+        $null = $powershell.AddArgument($CancellationToken)
+        $null = $powershell.AddArgument($ReachedTriggerEvent)
+        $null = $powershell.AddArgument($CancelIssuedEvent)
+        $null = $powershell.AddArgument($TriggerEntry)
 
-    $handle = $powershell.BeginInvoke()
-    return [pscustomobject]@{
-        Runspace   = $runspace
-        PowerShell = $powershell
-        Handle     = $handle
-    }
-}
-
-function Complete-SapwoodCancelThroughputRunspaceWorker {
-    param(
-        [Parameter(Mandatory)]
-        $Worker,
-
-        [Parameter(Mandatory)]
-        [int] $TimeoutMilliseconds
-    )
-
-    $finished = $Worker.Handle.AsyncWaitHandle.WaitOne($TimeoutMilliseconds)
-    if (-not $finished) {
-        $Worker.PowerShell.Stop()
-        throw "Headless scan worker did not exit within $TimeoutMilliseconds ms."
+        $handle = $powershell.BeginInvoke()
+        return [pscustomobject]@{
+            Runspace   = $runspace
+            PowerShell = $powershell
+            Handle     = $handle
+        }
     }
 
-    $output = @($Worker.PowerShell.EndInvoke($Worker.Handle))
-    $Worker.PowerShell.Dispose()
-    $Worker.Runspace.Dispose()
-    return $output
+    function Complete-SapwoodCancelThroughputRunspaceWorker {
+        param(
+            [Parameter(Mandatory)]
+            $Worker,
+
+            [Parameter(Mandatory)]
+            [int] $TimeoutMilliseconds
+        )
+
+        $finished = $Worker.Handle.AsyncWaitHandle.WaitOne($TimeoutMilliseconds)
+        if (-not $finished) {
+            $Worker.PowerShell.Stop()
+            throw "Headless scan worker did not exit within $TimeoutMilliseconds ms."
+        }
+
+        $output = @($Worker.PowerShell.EndInvoke($Worker.Handle))
+        $Worker.PowerShell.Dispose()
+        $Worker.Runspace.Dispose()
+        return $output
+    }
 }
 
 Describe 'Invoke-SapwoodHeadlessScan flat directory cancellation throughput' {
@@ -134,8 +136,8 @@ Describe 'Invoke-SapwoodHeadlessScan flat directory cancellation throughput' {
                 -ReachedTriggerEvent $reachedTrigger -CancelIssuedEvent $cancelIssued -TriggerEntry $triggerEntry
 
             $stopwatch = [System.Diagnostics.Stopwatch]::StartNew()
-            $reachedTrigger.Wait($maxWallMs) | Should Be $true
-            $worker.Handle.IsCompleted | Should Be $false
+            $reachedTrigger.Wait($maxWallMs) | Should -Be $true
+            $worker.Handle.IsCompleted | Should -Be $false
 
             $cts.Cancel()
             $cancelIssued.Set()
@@ -144,24 +146,24 @@ Describe 'Invoke-SapwoodHeadlessScan flat directory cancellation throughput' {
             $scanOutput = Complete-SapwoodCancelThroughputRunspaceWorker -Worker $worker -TimeoutMilliseconds $remainingMs
 
             $stopwatch.Stop()
-            $stopwatch.Elapsed.TotalMilliseconds | Should BeLessThan $maxWallMs
+            $stopwatch.Elapsed.TotalMilliseconds | Should -BeLessThan $maxWallMs
 
             $result = $scanOutput | Select-Object -Last 1
-            $result | Should Not Be $null
-            $result.ScanState | Should Be $script:SapwoodScanState_CancelledPartial
-            $cts.IsCancellationRequested | Should Be $true
-            $result.EntriesProcessed | Should BeGreaterThan 0
-            $result.EntriesProcessed | Should BeLessThan $fullFiles
+            $result | Should -Not -Be $null
+            $result.ScanState | Should -Be $script:SapwoodScanState_CancelledPartial
+            $cts.IsCancellationRequested | Should -Be $true
+            $result.EntriesProcessed | Should -BeGreaterThan 0
+            $result.EntriesProcessed | Should -BeLessThan $fullFiles
             # Cancellation is honoured within one check interval of the request (PRD §7).
-            $result.EntriesProcessed | Should BeLessThan ($triggerEntry + $script:SapwoodCancellationCheckIntervalDefault + 1)
+            $result.EntriesProcessed | Should -BeLessThan ($triggerEntry + $script:SapwoodCancellationCheckIntervalDefault + 1)
 
             $recordedLogical = Get-SapwoodModelLogicalTotal -Model $result.Model
             $recordedFiles = GetFileCount -Model $result.Model
-            $result.Model.FolderSubtreeLogicalBytes[0] | Should Be $recordedLogical
-            $result.Model.FolderSubtreeFileCounts[0] | Should Be $recordedFiles
-            (Get-SapwoodModelOwnLogicalTotal -Model $result.Model) | Should Be $recordedLogical
-            $recordedLogical | Should BeLessThan $fullLogical
-            $recordedFiles | Should BeLessThan $fullFiles
+            $result.Model.FolderSubtreeLogicalBytes[0] | Should -Be $recordedLogical
+            $result.Model.FolderSubtreeFileCounts[0] | Should -Be $recordedFiles
+            (Get-SapwoodModelOwnLogicalTotal -Model $result.Model) | Should -Be $recordedLogical
+            $recordedLogical | Should -BeLessThan $fullLogical
+            $recordedFiles | Should -BeLessThan $fullFiles
         }
         finally {
             $cancelIssued.Set()

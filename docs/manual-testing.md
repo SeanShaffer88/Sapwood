@@ -11,8 +11,8 @@ Sapwood is read-only. Scans enumerate metadata and never delete, move, or rename
 | Windows x64 with a desktop session | WPF and Explorer actions need an interactive session. Windows 10/11 is fine for day-to-day checks. Windows Server with Desktop Experience is the primary delivery target. ARM64 is untested. |
 | PowerShell **7.4 or later** (`pwsh`) | Preflight exits if the host is older. Windows PowerShell 5.1 will not run the GUI. |
 | FullLanguage | Constrained Language mode blocks WPF and the scan worker. |
-| Pester 5 (automated section only) | `Install-Module Pester -MinimumVersion 5 -Scope CurrentUser` |
-| Python 3 with pytest (optional) | `python -m pytest` from the repo root runs the same Pester files through small Python drivers. |
+| Pester (automated section only) | `Install-Module Pester -MinimumVersion 5.0.0 -MaximumVersion 5.99.99 -Force -Scope CurrentUser -SkipPublisherCheck` — pin the upper bound, because `-MinimumVersion 5` alone installs Pester 6. Pester **5.9.2** runs all 86 suites green: CI run `47575216019` on `windows-latest` discovered 392 tests, passed 389, failed none and skipped three. Pester 6 is not validated here and changes Discovery scoping again, so keep the upper bound. The suites are written for Pester 5 conventions — header in a file-level `BeforeAll`, dashed `Should -Be` assertions, Discovery-phase data at file level — and `AUDIT.md` sections 15 to 19 record why. |
+| Python 3 with pytest (optional) | `python -m pip install -r requirements-dev.txt`, then `python -m pytest` from the repo root runs the same Pester files through small Python drivers. PyYAML is only needed by `tests/test_task50_ci_workflow.py`. |
 
 From the repository root, the operator launch line is:
 
@@ -268,11 +268,19 @@ Static contract check (no scan, well under a minute):
 pwsh.exe -NoProfile -Command "Invoke-Pester -Path .\tests\Compliance.Static.Tests.ps1 -Output Detailed"
 ```
 
-Full pytest collection (what CI runs; it shells out to `pwsh` and Pester, and skips when `pwsh` is missing):
+Full pytest collection. It shells out to `pwsh` and Pester, and skips when `pwsh` is missing — but note that a Linux machine *with* `pwsh` is not a valid host: the bridges will run and fail, because the product needs WPF and a Windows desktop. Run them on Windows, or use `tools/check_repo.py` for the platform-independent checks:
 
 ```powershell
 python -m pytest
 ```
+
+Repository integrity gate (no PowerShell, no Windows, about a second). Run this before committing: script hygiene, the read-only/offline pattern contract, encoding policy, fixture byte totals, documentation links and `docs/function-reference.md` completeness.
+
+```bash
+python tools/check_repo.py --verbose
+```
+
+CI runs all three layers on every push and pull request ([.github/workflows/ci.yml](../.github/workflows/ci.yml)): this gate on Linux, and Pester, a `Parser::ParseFile` syntax check over every `.ps1` file, the pytest bridges and PSScriptAnalyzer on Windows. pytest runs only on Windows — GitHub's ubuntu runners have `pwsh`, so the bridges would execute rather than skip, and then fail on the missing WPF assemblies. The Rust edition is tested on Linux and Windows so the `#[cfg(windows)]` reparse-point branch is compiled.
 
 Heavier files, if you run Pester across `tests\`:
 
@@ -281,8 +289,14 @@ Heavier files, if you run Pester across `tests\`:
 | `tests\M1.Scanner.Tests.ps1` | Manifest totals, hidden/system, reparse skip, access denied. `-Tag Slow` builds a 2,500-file tree |
 | `tests\CancelThroughput.Tests.ps1` | Headless cancel against a 5,000-file flat directory |
 | `tests\RepeatScan.Memory.Tests.ps1` | Five headless scans and five window open/close cycles |
-| `tests\Signing.Tests.ps1` | Windows-only AllSigned smoke with a temporary self-signed cert |
+| `tests\GridMaterialization.Tests.ps1` | 10,000 grid rows against a 2-second wall-clock budget, measured best of three |
+| `tests\Signing.Tests.ps1` | Windows-only AllSigned smoke with a temporary self-signed cert. Skips on GitHub Actions: publishing to the Root store raises a security dialog nobody can answer there |
+| `tests\LargeTreeGuard.Tests.ps1` | Golden-manifest guard in `Generate-LargeTree.ps1`; builds a 40-file scratch tree |
 | `tests\Invoke-PerformanceBenchmark.ps1` | Metrics script; the 100k tree is manual |
+
+Three of these assert a wall-clock budget or a memory ceiling, and on a shared runner such a measurement is the runner's as much as the product's. CI run `47576978742` passed the 10,000-row grid sort in the Pester step and then measured 4.36s against its 2s budget in the pytest bridge, on the same machine minutes later. Budgets like that take the best of several attempts rather than a single cold one, and the published number in `docs/technical/grid-materialization.md` stays the budget — `tests/test_task28_grid_materialization.py` pins the two together.
+
+A test that skips reports green, so CI names every skip in a `Pester skipped tests` annotation instead of only counting it. On `windows-latest` three tests skip: `PathValidation`'s directory-symlink root and `ReparsePolicy`'s symlink file, because the runner could not create a symbolic link, and `Signing`'s AllSigned integration test, for the dialog reason above. A skip you did not intend is usually a Discovery-phase variable that evaluated to null — see `AUDIT.md` sections 17 and 19.
 
 `pytest.ini` keeps pytest from walking `tests\fixtures`, including any access-denied directories the fixtures create.
 

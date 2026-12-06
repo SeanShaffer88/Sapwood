@@ -1,108 +1,114 @@
-$repoRoot = Split-Path -Parent $PSScriptRoot
-. (Join-Path $repoRoot 'Sapwood.ps1')
+BeforeAll {
+    $repoRoot = Split-Path -Parent $PSScriptRoot
+    . (Join-Path $repoRoot 'Sapwood.ps1')
 
-Invoke-SapwoodPreflight -TestOverride @{
-    SkipStaCheck = $true
-}
-
-function Get-SapwoodCsvExportCommentLines {
-    param(
-        [Parameter(Mandatory)]
-        [string] $Path
-    )
-
-    $text = [System.IO.File]::ReadAllText($Path, [System.Text.UTF8Encoding]::new($true))
-    return @($text -split "`r`n" | Where-Object { $_ -and $_.StartsWith('#') })
-}
-
-function Get-SapwoodCsvExportDataLines {
-    param(
-        [Parameter(Mandatory)]
-        [string] $Path
-    )
-
-    $text = [System.IO.File]::ReadAllText($Path, [System.Text.UTF8Encoding]::new($true))
-    return @($text -split "`r`n" | Where-Object { $_ -and -not $_.StartsWith('#') })
-}
-
-function New-CsvExportScanClockFixtureTicks {
-    $started = [DateTime]::SpecifyKind([DateTime]::Parse('2024-06-01T12:00:00'), [DateTimeKind]::Utc)
-    return @{
-        Started  = $started
-        Finished = $started.AddMinutes(7)
+    Invoke-SapwoodPreflight -TestOverride @{
+        SkipStaCheck = $true
     }
-}
 
-function New-CsvExportScanSessionSnapshotFields {
-    $ticks = New-CsvExportScanClockFixtureTicks
-    return @{
-        ScanIdentity         = 'TEST\csv-export'
-        ScanStartedUtcTicks  = [long]$ticks.Started.Ticks
-        ScanFinishedUtcTicks = [long]$ticks.Finished.Ticks
+    function Get-SapwoodCsvExportCommentLines {
+        param(
+            [Parameter(Mandatory)]
+            [string] $Path
+        )
+
+        $text = [System.IO.File]::ReadAllText($Path, [System.Text.UTF8Encoding]::new($true))
+        return @($text -split "`r`n" | Where-Object { $_ -and $_.StartsWith('#') })
     }
-}
 
-function New-CsvExportScanMetadataCompactLists {
-    $model = New-SapwoodCompactModel -RootFolderName 'C:\ExportFixture'
-    $model.FolderSubtreeLogicalBytes[0] = [long]4096
-    $model.FolderSubtreeFileCounts[0] = 2
-    $model.FolderSubtreeFolderCounts[0] = 0
-    $model.FolderCompressedSparseCounts[0] = 0
-    $model.FolderStatusBytes[0] = [byte]0
-    return Copy-SapwoodCompactModelLists -Source $model
-}
+    function Get-SapwoodCsvExportDataLines {
+        param(
+            [Parameter(Mandatory)]
+            [string] $Path
+        )
 
-function Assert-CsvExportScanClockPreamble {
-    param(
-        [Parameter(Mandatory)]
-        [string[]] $CommentLines,
-
-        [Parameter(Mandatory)]
-        [string] $ScanIdentity
-    )
-
-    ($CommentLines | Where-Object { $_ -eq ("# ScanIdentity: {0}" -f $ScanIdentity) }).Count | Should Be 1
-    ($CommentLines | Where-Object { $_ -like '# ScanStartedUtc:*' }).Count | Should Be 1
-    ($CommentLines | Where-Object { $_ -like '# ScanFinishedUtc:*' }).Count | Should Be 1
-}
-
-function Export-CsvExportScanMetadataSmoke {
-    param(
-        [Parameter(Mandatory)]
-        [hashtable] $Snapshot
-    )
-
-    $tempDir = Join-Path ([System.IO.Path]::GetTempPath()) ('SapwoodCsvScanMeta_' + [Guid]::NewGuid().ToString('N'))
-    New-Item -ItemType Directory -Path $tempDir -Force | Out-Null
-    try {
-        $exportPath = Join-Path $tempDir 'export.csv'
-        Export-SapwoodCsvFromSnapshot -Path $exportPath -Snapshot $Snapshot
-        return (Get-SapwoodCsvExportCommentLines -Path $exportPath)
+        $text = [System.IO.File]::ReadAllText($Path, [System.Text.UTF8Encoding]::new($true))
+        return @($text -split "`r`n" | Where-Object { $_ -and -not $_.StartsWith('#') })
     }
-    finally {
-        if (Test-Path -LiteralPath $tempDir) {
-            Remove-Item -LiteralPath $tempDir -Recurse -Force -ErrorAction SilentlyContinue
+
+    function New-CsvExportScanClockFixtureTicks {
+        $started = [DateTime]::SpecifyKind([DateTime]::Parse('2024-06-01T12:00:00'), [DateTimeKind]::Utc)
+        return @{
+            Started  = $started
+            Finished = $started.AddMinutes(7)
+        }
+    }
+
+    function New-CsvExportScanSessionSnapshotFields {
+        $ticks = New-CsvExportScanClockFixtureTicks
+        return @{
+            ScanIdentity         = 'TEST\csv-export'
+            ScanStartedUtcTicks  = [long]$ticks.Started.Ticks
+            ScanFinishedUtcTicks = [long]$ticks.Finished.Ticks
+        }
+    }
+
+    function New-CsvExportScanMetadataCompactLists {
+        $model = New-SapwoodCompactModel -RootFolderName 'C:\ExportFixture'
+        $model.FolderSubtreeLogicalBytes[0] = [long]4096
+        $model.FolderSubtreeFileCounts[0] = 2
+        $model.FolderSubtreeFolderCounts[0] = 0
+        $model.FolderCompressedSparseCounts[0] = 0
+        $model.FolderStatusBytes[0] = [byte]0
+        return Copy-SapwoodCompactModelLists -Source $model
+    }
+
+    function Assert-CsvExportScanClockPreamble {
+        param(
+            [Parameter(Mandatory)]
+            [string[]] $CommentLines,
+
+            [Parameter(Mandatory)]
+            [string] $ScanIdentity
+        )
+
+        ($CommentLines | Where-Object { $_ -eq ("# ScanIdentity: {0}" -f $ScanIdentity) }).Count | Should -Be 1
+        ($CommentLines | Where-Object { $_ -like '# ScanStartedUtc:*' }).Count | Should -Be 1
+        ($CommentLines | Where-Object { $_ -like '# ScanFinishedUtc:*' }).Count | Should -Be 1
+    }
+
+    function Export-CsvExportScanMetadataSmoke {
+        param(
+            [Parameter(Mandatory)]
+            [hashtable] $Snapshot
+        )
+
+        $tempDir = Join-Path ([System.IO.Path]::GetTempPath()) ('SapwoodCsvScanMeta_' + [Guid]::NewGuid().ToString('N'))
+        New-Item -ItemType Directory -Path $tempDir -Force | Out-Null
+        try {
+            $exportPath = Join-Path $tempDir 'export.csv'
+            Export-SapwoodCsvFromSnapshot -Path $exportPath -Snapshot $Snapshot
+            return (Get-SapwoodCsvExportCommentLines -Path $exportPath)
+        }
+        finally {
+            if (Test-Path -LiteralPath $tempDir) {
+                Remove-Item -LiteralPath $tempDir -Recurse -Force -ErrorAction SilentlyContinue
+            }
         }
     }
 }
 
 Describe 'CSV export scan identity and UTC clock preamble' {
-    $session = New-CsvExportScanSessionSnapshotFields
-    $lists = New-CsvExportScanMetadataCompactLists
-    $common = @{
-        ScanState                  = $script:SapwoodScanState_Completed
-        ScanId                     = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa'
-        RootPath                   = 'C:\ExportFixture'
-        SelectedFolderIndex        = 0
-        SelectedFolderPath         = 'C:\ExportFixture'
-        UiModelLists               = $lists
-        HeapFileIndices            = @()
-        UiIssueSamples             = [System.Collections.Generic.List[hashtable]]::new()
-        IsIssuesSampleTruncated    = $false
-        AllocationCapabilityStatus = 'Unavailable'
-        IsPartialResults           = $false
-        ExportTimestampUtcTicks    = $session.ScanStartedUtcTicks
-    } + $session
+    # Pester 5 runs statements placed directly in a Describe during
+    # Discovery, before any BeforeAll has run, so this setup belongs here.
+    BeforeAll {
+        $session = New-CsvExportScanSessionSnapshotFields
+        $lists = New-CsvExportScanMetadataCompactLists
+        $common = @{
+            ScanState                  = $script:SapwoodScanState_Completed
+            ScanId                     = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa'
+            RootPath                   = 'C:\ExportFixture'
+            SelectedFolderIndex        = 0
+            SelectedFolderPath         = 'C:\ExportFixture'
+            UiModelLists               = $lists
+            HeapFileIndices            = @()
+            UiIssueSamples             = [System.Collections.Generic.List[hashtable]]::new()
+            IsIssuesSampleTruncated    = $false
+            AllocationCapabilityStatus = 'Unavailable'
+            IsPartialResults           = $false
+            ExportTimestampUtcTicks    = $session.ScanStartedUtcTicks
+        } + $session
+    }
 
     It 'includes ScanIdentity and UTC clocks for CurrentView:FolderDetails' {
         $snapshot = $common + @{
@@ -229,10 +235,10 @@ Describe 'CSV export scan identity and UTC clock preamble' {
         $null = Invoke-SapwoodApplyCompareSides -Window $compareWindow
 
         $snapshot = New-SapwoodCompareCsvExportSnapshot -Window $compareWindow
-        $snapshot.ScanIdentity | Should Be 'TEST\compare-owner'
-        [long]$snapshot.ScanStartedUtcTicks | Should Be ([long]$ticks.Started.Ticks)
-        [long]$snapshot.ScanFinishedUtcTicks | Should Be ([long]$ticks.Finished.Ticks)
-        $snapshot.ScanId | Should Be 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb'
+        $snapshot.ScanIdentity | Should -Be 'TEST\compare-owner'
+        [long]$snapshot.ScanStartedUtcTicks | Should -Be ([long]$ticks.Started.Ticks)
+        [long]$snapshot.ScanFinishedUtcTicks | Should -Be ([long]$ticks.Finished.Ticks)
+        $snapshot.ScanId | Should -Be 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb'
     }
 }
 
@@ -260,18 +266,18 @@ Describe 'FolderTotals CSV age and last activity columns' {
         }
 
         $exportRows = @(Get-SapwoodCsvExportFolderTotalsRowsFromSnapshot -Snapshot $snapshot)
-        $exportRows[0][6] | Should Be 'LastActivity'
-        $exportRows[0][7] | Should Be 'Age0Bytes'
-        $exportRows[0][11] | Should Be 'AgeUnknownBytes'
+        $exportRows[0][6] | Should -Be 'LastActivity'
+        $exportRows[0][7] | Should -Be 'Age0Bytes'
+        $exportRows[0][11] | Should -Be 'AgeUnknownBytes'
 
         $dataRow = $exportRows[1]
-        $dataRow[6] | Should Match '^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d+[+-]\d{2}:\d{2}$'
-        ([DateTimeOffset]::Parse([string]$dataRow[6])).UtcTicks | Should Be $knownTicks
-        $dataRow[7] | Should Be '100'
-        $dataRow[8] | Should Be '200'
-        $dataRow[9] | Should Be '300'
-        $dataRow[10] | Should Be '400'
-        $dataRow[11] | Should Be '50'
+        $dataRow[6] | Should -Match '^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d+[+-]\d{2}:\d{2}$'
+        ([DateTimeOffset]::Parse([string]$dataRow[6])).UtcTicks | Should -Be $knownTicks
+        $dataRow[7] | Should -Be '100'
+        $dataRow[8] | Should -Be '200'
+        $dataRow[9] | Should -Be '300'
+        $dataRow[10] | Should -Be '400'
+        $dataRow[11] | Should -Be '50'
 
         $model.FolderSubtreeNewestUtcTicks[0] = [long]0
         $zeroLists = Copy-SapwoodCompactModelLists -Source $model
@@ -281,7 +287,7 @@ Describe 'FolderTotals CSV age and last activity columns' {
             SelectedFolderPath  = 'C:\TotalsFixture'
         }
         $zeroRow = @(Get-SapwoodCsvExportFolderTotalsRowsFromSnapshot -Snapshot $zeroSnapshot)[1]
-        $zeroRow[6] | Should Be ''
+        $zeroRow[6] | Should -Be ''
     }
 
     It 'writes age and last activity columns through the FolderTotals export scope' {
@@ -311,9 +317,9 @@ Describe 'FolderTotals CSV age and last activity columns' {
             $exportPath = Join-Path $tempDir 'totals.csv'
             Export-SapwoodCsvFromSnapshot -Path $exportPath -Snapshot $snapshot
             $dataLines = Get-SapwoodCsvExportDataLines -Path $exportPath
-            $dataLines[0] | Should Match 'LastActivity'
-            $dataLines[0] | Should Match 'Age0Bytes'
-            $dataLines[1] | Should Match ',77,'
+            $dataLines[0] | Should -Match 'LastActivity'
+            $dataLines[0] | Should -Match 'Age0Bytes'
+            $dataLines[1] | Should -Match ',77,'
         }
         finally {
             if (Test-Path -LiteralPath $tempDir) {

@@ -214,7 +214,7 @@ On a 100,000-file local tree, a reference run on Windows 10 with PowerShell 7.6 
 
 ## Function reference
 
-Every function in `Sapwood.ps1` is listed, in script order, in [docs/function-reference.md](docs/function-reference.md). Each row names the role and links to the technical note that specifies it.
+Every function in `Sapwood.ps1` is listed once in [docs/function-reference.md](docs/function-reference.md), grouped by the section or feature area that specifies it. Each row names the role and links to the technical note that specifies it.
 
 ## Documentation
 
@@ -243,6 +243,8 @@ pwsh.exe -NoProfile -File .\tests\fixtures\Generate-LargeTree.ps1
 pwsh.exe -NoProfile -File .\tests\fixtures\Generate-FlatDir.ps1 -OutputDirectory .\tests\fixtures\flat-dir-5000 -FileCount 5000
 ```
 
+`Generate-LargeTree.ps1` refuses non-default parameters against `tests/fixtures/large-tree/`, because the `expected-logical.json` there is the committed golden total that four suites compare against. Pass `-OutputDirectory` to build a scratch tree, or `-Force` to overwrite the golden manifest deliberately.
+
 Pester 5 runs individual files, for example:
 
 ```powershell
@@ -257,10 +259,20 @@ python -m pytest
 
 `pytest.ini` does not recurse into `tests/fixtures`. Hands-on checks, fixture totals, and which suites are slow are in [docs/manual-testing.md](docs/manual-testing.md) and [tests/README.md](tests/README.md).
 
+The structural checks that need neither Windows nor PowerShell — script hygiene, the read-only/offline pattern contract, encoding policy, fixture byte totals, and documentation integrity — run through one gate:
+
+```bash
+python -m pip install -r requirements-dev.txt
+python tools/check_repo.py
+```
+
+All three layers run in CI on every push and pull request. [.github/workflows/ci.yml](.github/workflows/ci.yml) runs the Pester suites, the PowerShell parser check, the pytest bridges and PSScriptAnalyzer on Windows; `cargo test` on Linux and Windows; and the repository integrity gate on Linux. The pytest bridges run on Windows only: GitHub's ubuntu runners have `pwsh`, so they would execute instead of skipping and then fail on the missing WPF assemblies. **All 86 suites run green on Pester 5.** On `windows-latest` with PowerShell 7.6.10 and Pester 5.9.2, CI run `47575216019` discovered 392 tests, passed 389, failed none and skipped three. They had been written for Pester 4 semantics — top-level dot-sourcing, top-level variables and helper functions, dash-less `Should` — and had never been executed on any machine, so Pester 5 ran file-level code during Discovery only and every suite failed with `CommandNotFoundException` or a null path. The migration moved each suite's header into a file-level `BeforeAll`, dashed 1,653 assertions, and kept the data that a `-Skip:`, `-Tag:` or `-ForEach:` reads at file level, because Pester evaluates those during Discovery too. `tests/test_task50_ci_workflow.py` enforces all three conventions, and `AUDIT.md` sections 15 to 19 record the evidence.
+
 ## Roadmap
 
 - **PowerShell edition** — Phase 1 and Phase 2 are complete and tagged `ps-v1.0.0`. Next: validation reports on real server hardware ([docs/validation-report-template.md](docs/validation-report-template.md)) and fixes from user reports.
-- **Rust edition** — `rust-v0.1.0` ships the headless scanner core. Next: a Windows GUI front end over the same scanner core, snapshot comparison, and CI running `cargo test` alongside the Pester/pytest suites.
+- **Rust edition** — `rust-v0.1.0` ships the headless scanner core. Next: a Windows GUI front end over the same scanner core, and snapshot comparison against the PowerShell edition's `.fsnap` format (today the Rust `--snapshot-path` writes its own JSON; see the differences table in [rust/README.md](rust/README.md)).
+- **Both editions** — CI now runs on every push and pull request ([.github/workflows/ci.yml](.github/workflows/ci.yml)): Pester, the PowerShell parser check and the pytest bridges on Windows; `cargo test` on Linux and Windows; the repository integrity gate on Linux. Next: work down the PSScriptAnalyzer and `cargo fmt`/`clippy` baselines until those report-only steps can block, and see whether the single-file authoring layout needs to change ([docs/technical/single-file-maintainability.md](docs/technical/single-file-maintainability.md)).
 
 ## License
 

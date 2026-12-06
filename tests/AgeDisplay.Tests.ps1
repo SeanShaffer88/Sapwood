@@ -1,22 +1,24 @@
-$repoRoot = Split-Path -Parent $PSScriptRoot
-. (Join-Path $repoRoot 'Sapwood.ps1')
+BeforeAll {
+    $repoRoot = Split-Path -Parent $PSScriptRoot
+    . (Join-Path $repoRoot 'Sapwood.ps1')
 
-Invoke-SapwoodPreflight -TestOverride @{
-    SkipStaCheck = $true
-}
+    Invoke-SapwoodPreflight -TestOverride @{
+        SkipStaCheck = $true
+    }
 
-function Add-SapwoodAgeBucketFile {
-    param(
-        $Model,
-        [int] $FolderIndex,
-        [long] $ScanStart,
-        [long] $FileUtcTicks,
-        [long] $LogicalBytes
-    )
+    function Add-SapwoodAgeBucketFile {
+        param(
+            $Model,
+            [int] $FolderIndex,
+            [long] $ScanStart,
+            [long] $FileUtcTicks,
+            [long] $LogicalBytes
+        )
 
-    Add-SapwoodFolderOwnFileAggregate -Model $Model -FolderIndex $FolderIndex `
-        -LogicalBytes $LogicalBytes -Flags 0x00 `
-        -ScanStartedUtcTicks $ScanStart -FileUtcTicks $FileUtcTicks
+        Add-SapwoodFolderOwnFileAggregate -Model $Model -FolderIndex $FolderIndex `
+            -LogicalBytes $LogicalBytes -Flags 0x00 `
+            -ScanStartedUtcTicks $ScanStart -FileUtcTicks $FileUtcTicks
+    }
 }
 
 Describe 'Age display helpers' {
@@ -35,11 +37,11 @@ Describe 'Age display helpers' {
             -FileUtcTicks ($scanStart - $bucket3Age) -LogicalBytes 8L
 
         $lists = Copy-SapwoodCompactModelLists -Source $model
-        Get-SapwoodFolderStaleSubtreeBytesFromLists -ModelLists $lists -FolderIndex $child | Should Be 32L
+        Get-SapwoodFolderStaleSubtreeBytesFromLists -ModelLists $lists -FolderIndex $child | Should -Be 32L
 
         $rows = Get-SapwoodFolderDetailsGridRows -ModelLists $lists -SelectedFolderIndex 0
         $childRow = $rows | Where-Object { $_.Name -eq 'child' } | Select-Object -First 1
-        $childRow.Stale | Should Be (Format-SapwoodBinarySize -ByteCount 32L)
+        $childRow.Stale | Should -Be (Format-SapwoodBinarySize -ByteCount 32L)
     }
 
     It 'formats Last activity in local time and leaves ticks 0 blank' {
@@ -56,15 +58,15 @@ Describe 'Age display helpers' {
         $lists = Copy-SapwoodCompactModelLists -Source $model
         $rows = Get-SapwoodFolderDetailsGridRows -ModelLists $lists -SelectedFolderIndex 0
         $activeRow = $rows | Where-Object { $_.Name -eq 'active' } | Select-Object -First 1
-        $activeRow.LastActivity | Should Be (Format-SapwoodLocalTimeFromUtcTicks -UtcTicks $knownTicks)
-        $activeRow.LastActivity | Should Match '^\d{4}-\d{2}-\d{2} \d{2}:\d{2} [+-]\d{2}:\d{2}$'
+        $activeRow.LastActivity | Should -Be (Format-SapwoodLocalTimeFromUtcTicks -UtcTicks $knownTicks)
+        $activeRow.LastActivity | Should -Match '^\d{4}-\d{2}-\d{2} \d{2}:\d{2} [+-]\d{2}:\d{2}$'
 
         $emptyChild = AddFolder -Model $model -Name 'empty' -ParentIndex 0
         $lists2 = Copy-SapwoodCompactModelLists -Source $model
         $rows2 = Get-SapwoodFolderDetailsGridRows -ModelLists $lists2 -SelectedFolderIndex 0
         $emptyRow = $rows2 | Where-Object { $_.Name -eq 'empty' } | Select-Object -First 1
-        $emptyRow.LastActivity | Should Be ''
-        $emptyRow.Stale | Should Be ''
+        $emptyRow.LastActivity | Should -Be ''
+        $emptyRow.Stale | Should -Be ''
     }
 
     It 'formats summary Older than 1y with percent and provisional suffix while scanning' {
@@ -79,12 +81,12 @@ Describe 'Age display helpers' {
         Format-SapwoodSummaryOlderThanOneYearText `
             -StaleSubtreeBytes 40L `
             -RootLogicalBytes 100L `
-            -ScanState $script:SapwoodScanState_Scanning | Should Be '40 B (40.0%) (provisional)'
+            -ScanState $script:SapwoodScanState_Scanning | Should -Be '40 B (40.0%) (provisional)'
 
         Format-SapwoodSummaryOlderThanOneYearText `
             -StaleSubtreeBytes 40L `
             -RootLogicalBytes 100L `
-            -ScanState $script:SapwoodScanState_Completed | Should Be '40 B (40.0%)'
+            -ScanState $script:SapwoodScanState_Completed | Should -Be '40 B (40.0%)'
     }
 }
 
@@ -115,9 +117,9 @@ Describe 'Summary and copy-summary age bindings' {
         $null = Invoke-SapwoodUiDrainQueueTick -Window $window
 
         $olderText = (Get-SapwoodMainWindowNamedElement -Window $window -Name 'SummaryOlderThanOneYearText').Text
-        $olderText | Should Be '80 B (40.0%) (provisional)'
+        $olderText | Should -Be '80 B (40.0%) (provisional)'
 
-        Get-SapwoodCopySummaryOlderThanOneYearLine -Window $window | Should Be 'Older than 1y:   80 B (40.0%) (provisional)'
+        Get-SapwoodCopySummaryOlderThanOneYearLine -Window $window | Should -Be 'Older than 1y:   80 B (40.0%) (provisional)'
     }
 
     It 'includes root last activity in copy summary when newest ticks are set' {
@@ -129,6 +131,6 @@ Describe 'Summary and copy-summary age bindings' {
 
         $line = Get-SapwoodCopySummaryLastActivityLine -Window $window
         $expected = Format-SapwoodLocalTimeFromUtcTicks -UtcTicks $knownTicks
-        $line | Should Be ('Last activity:   {0}' -f $expected)
+        $line | Should -Be ('Last activity:   {0}' -f $expected)
     }
 }

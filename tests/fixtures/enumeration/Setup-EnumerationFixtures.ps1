@@ -7,6 +7,31 @@ param(
 
 $ErrorActionPreference = 'Stop'
 
+function Write-SapwoodFixtureText {
+    # Fixture trees are committed with LF endings and UTF-8 without a BOM, which
+    # is exactly what Set-Content -Encoding utf8 produces on Linux and macOS. On
+    # Windows the same call emits CRLF, so a test run left tracked fixtures dirty
+    # and the repository integrity gate judged the rewritten bytes instead of the
+    # committed ones. Every fixture write goes through here so all platforms
+    # produce byte-identical fixtures. See AUDIT.md finding F17.
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)]
+        [string] $LiteralPath,
+
+        [Parameter(Mandatory)]
+        [AllowEmptyString()]
+        [string] $Text
+    )
+
+    $normalised = $Text -replace "`r`n", "`n"
+    if (-not $normalised.EndsWith("`n")) {
+        $normalised += "`n"
+    }
+
+    [System.IO.File]::WriteAllText($LiteralPath, $normalised, [System.Text.UTF8Encoding]::new($false))
+}
+
 function Restore-SapwoodEnumerationFixtureTreeAccess {
     param(
         [Parameter(Mandatory)]
@@ -33,10 +58,9 @@ if (Test-Path -LiteralPath $treeRoot) {
 }
 
 $null = New-Item -ItemType Directory -Path $treeRoot -Force
-Set-Content -LiteralPath (Join-Path $treeRoot 'visible.txt') -Value 'visible' -Encoding utf8
-
+Write-SapwoodFixtureText -LiteralPath (Join-Path $treeRoot 'visible.txt') -Text 'visible'
 $hiddenFile = Join-Path $treeRoot 'hidden.dat'
-Set-Content -LiteralPath $hiddenFile -Value 'hidden' -Encoding utf8
+Write-SapwoodFixtureText -LiteralPath $hiddenFile -Text 'hidden'
 $hiddenItem = Get-Item -LiteralPath $hiddenFile
 $hiddenItem.Attributes = $hiddenItem.Attributes -bor [IO.FileAttributes]::Hidden
 
@@ -49,12 +73,10 @@ $systemItem.Attributes = $systemItem.Attributes -bor `
 
 $subDir = Join-Path $treeRoot 'sub'
 $null = New-Item -ItemType Directory -Path $subDir -Force
-Set-Content -LiteralPath (Join-Path $subDir 'nested.txt') -Value 'nested' -Encoding utf8
-
+Write-SapwoodFixtureText -LiteralPath (Join-Path $subDir 'nested.txt') -Text 'nested'
 $deniedDir = Join-Path $treeRoot 'denied'
 $null = New-Item -ItemType Directory -Path $deniedDir -Force
-Set-Content -LiteralPath (Join-Path $deniedDir 'secret.txt') -Value 'secret' -Encoding utf8
-
+Write-SapwoodFixtureText -LiteralPath (Join-Path $deniedDir 'secret.txt') -Text 'secret'
 $identity = [System.Security.Principal.WindowsIdentity]::GetCurrent().Name
 $acl = Get-Acl -LiteralPath $deniedDir
 $inheritanceFlags = [System.Security.AccessControl.InheritanceFlags]::ContainerInherit -bor `

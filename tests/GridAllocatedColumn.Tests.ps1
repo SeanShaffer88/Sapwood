@@ -1,17 +1,19 @@
-$repoRoot = Split-Path -Parent $PSScriptRoot
-. (Join-Path $repoRoot 'Sapwood.ps1')
+BeforeAll {
+    $repoRoot = Split-Path -Parent $PSScriptRoot
+    . (Join-Path $repoRoot 'Sapwood.ps1')
 
-Invoke-SapwoodPreflight -TestOverride @{
-    SkipStaCheck = $true
-}
+    Invoke-SapwoodPreflight -TestOverride @{
+        SkipStaCheck = $true
+    }
 
-function Get-SapwoodGridAllocatedColumnVisibilityName {
-    param(
-        [System.Windows.Controls.DataGrid] $Grid
-    )
+    function Get-SapwoodGridAllocatedColumnVisibilityName {
+        param(
+            [System.Windows.Controls.DataGrid] $Grid
+        )
 
-    $column = Get-SapwoodMainWindowDataGridAllocatedColumn -Grid $Grid
-    return [string]$column.Visibility
+        $column = Get-SapwoodMainWindowDataGridAllocatedColumn -Grid $Grid
+        return [string]$column.Visibility
+    }
 }
 
 Describe 'Allocated grid column presentation' {
@@ -26,8 +28,8 @@ Describe 'Allocated grid column presentation' {
         $folderGrid = Get-SapwoodMainWindowNamedElement -Window $window -Name 'FolderDetailsGrid'
         $filesGrid = Get-SapwoodMainWindowNamedElement -Window $window -Name 'FilesGrid'
 
-        Get-SapwoodGridAllocatedColumnVisibilityName -Grid $folderGrid | Should Be 'Collapsed'
-        Get-SapwoodGridAllocatedColumnVisibilityName -Grid $filesGrid | Should Be 'Collapsed'
+        Get-SapwoodGridAllocatedColumnVisibilityName -Grid $folderGrid | Should -Be 'Collapsed'
+        Get-SapwoodGridAllocatedColumnVisibilityName -Grid $filesGrid | Should -Be 'Collapsed'
     }
 
     It 'shows the global Unavailable capability line and tooltip in the summary strip' {
@@ -37,8 +39,8 @@ Describe 'Allocated grid column presentation' {
 
         Update-SapwoodUiDrainSummary -Window $window -Counts @{} -ProgressPath ''
 
-        $allocatedText.Text | Should Be $script:SapwoodAllocationCapabilityStatus_Unavailable
-        [string]$allocatedText.ToolTip | Should Be (Get-SapwoodAllocationColumnUnavailableToolTip)
+        $allocatedText.Text | Should -Be $script:SapwoodAllocationCapabilityStatus_Unavailable
+        [string]$allocatedText.ToolTip | Should -Be (Get-SapwoodAllocationColumnUnavailableToolTip)
     }
 
     It 'shows visible Allocated columns when capability is Available' {
@@ -48,8 +50,8 @@ Describe 'Allocated grid column presentation' {
         $folderGrid = Get-SapwoodMainWindowNamedElement -Window $window -Name 'FolderDetailsGrid'
         $filesGrid = Get-SapwoodMainWindowNamedElement -Window $window -Name 'FilesGrid'
 
-        Get-SapwoodGridAllocatedColumnVisibilityName -Grid $folderGrid | Should Be 'Visible'
-        Get-SapwoodGridAllocatedColumnVisibilityName -Grid $filesGrid | Should Be 'Visible'
+        Get-SapwoodGridAllocatedColumnVisibilityName -Grid $folderGrid | Should -Be 'Visible'
+        Get-SapwoodGridAllocatedColumnVisibilityName -Grid $filesGrid | Should -Be 'Visible'
     }
 }
 
@@ -78,7 +80,7 @@ Describe 'Allocated display values when capability is Available' {
         $knownRow = $rows | Where-Object { $_.Name -eq 'known.bin' } | Select-Object -First 1
         $unknownRow = $rows | Where-Object { $_.Name -eq 'unknown.bin' } | Select-Object -First 1
 
-        $knownRow.Allocated | Should Be (Format-SapwoodBinarySize -ByteCount 64)
-        $unknownRow.Allocated | Should Be ''
+        $knownRow.Allocated | Should -Be (Format-SapwoodBinarySize -ByteCount 64)
+        $unknownRow.Allocated | Should -Be ''
     }
 }

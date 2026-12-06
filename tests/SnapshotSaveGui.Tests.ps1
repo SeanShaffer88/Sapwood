@@ -1,45 +1,47 @@
-$repoRoot = Split-Path -Parent $PSScriptRoot
-. (Join-Path $repoRoot 'Sapwood.ps1')
+BeforeAll {
+    $repoRoot = Split-Path -Parent $PSScriptRoot
+    . (Join-Path $repoRoot 'Sapwood.ps1')
 
-Invoke-SapwoodPreflight -TestOverride @{
-    SkipStaCheck = $true
-}
+    Invoke-SapwoodPreflight -TestOverride @{
+        SkipStaCheck = $true
+    }
 
-function New-SnapshotSaveGuiFixtureCapture {
-    param(
-        [byte] $ScanState = $script:SapwoodScanState_Completed,
-        [bool] $PartialResults = $false,
-        [bool] $ExtensionTruncated = $false
-    )
+    function New-SnapshotSaveGuiFixtureCapture {
+        param(
+            [byte] $ScanState = $script:SapwoodScanState_Completed,
+            [bool] $PartialResults = $false,
+            [bool] $ExtensionTruncated = $false
+        )
 
-    $model = New-SapwoodCompactModel -RootFolderName 'D:\snap-gui'
-    $childIndex = AddFolder -Model $model -Name 'docs' -ParentIndex 0
-    $model.FolderSubtreeLogicalBytes[$childIndex] = [long]100
-    $model.FolderOwnFileCounts[$childIndex] = 2
-    $model.FolderSubtreeNewestUtcTicks[$childIndex] = [long]42
+        $model = New-SapwoodCompactModel -RootFolderName 'D:\snap-gui'
+        $childIndex = AddFolder -Model $model -Name 'docs' -ParentIndex 0
+        $model.FolderSubtreeLogicalBytes[$childIndex] = [long]100
+        $model.FolderOwnFileCounts[$childIndex] = 2
+        $model.FolderSubtreeNewestUtcTicks[$childIndex] = [long]42
 
-    $lists = Copy-SapwoodCompactModelLists -Source $model
-    $bytes = [System.Collections.Generic.Dictionary[string, long]]::new()
-    $bytes['.md'] = [long]100
-    $counts = [System.Collections.Generic.Dictionary[string, int]]::new()
-    $counts['.md'] = 2
+        $lists = Copy-SapwoodCompactModelLists -Source $model
+        $bytes = [System.Collections.Generic.Dictionary[string, long]]::new()
+        $bytes['.md'] = [long]100
+        $counts = [System.Collections.Generic.Dictionary[string, int]]::new()
+        $counts['.md'] = 2
 
-    $started = [DateTime]::new(2024, 6, 1, 12, 0, 0, [DateTimeKind]::Utc)
+        $started = [DateTime]::new(2024, 6, 1, 12, 0, 0, [DateTimeKind]::Utc)
 
-    return @{
-        UiModelLists               = $lists
-        RootPath                   = 'D:\snap-gui'
-        ScanState                  = $ScanState
-        ScanId                     = '33333333-3333-3333-3333-333333333333'
-        ScanIdentity               = 'TEST\user'
-        ScanStartedUtcTicks        = $started.Ticks
-        ScanFinishedUtcTicks       = $started.Ticks
-        SavedUtcTicks              = $started.Ticks
-        AllocationCapabilityStatus = 'Unavailable'
-        IsPartialResults           = $PartialResults
-        ExtensionRollupBytes       = $bytes
-        ExtensionRollupCounts      = $counts
-        ExtensionRollupTruncated   = $ExtensionTruncated
+        return @{
+            UiModelLists               = $lists
+            RootPath                   = 'D:\snap-gui'
+            ScanState                  = $ScanState
+            ScanId                     = '33333333-3333-3333-3333-333333333333'
+            ScanIdentity               = 'TEST\user'
+            ScanStartedUtcTicks        = $started.Ticks
+            ScanFinishedUtcTicks       = $started.Ticks
+            SavedUtcTicks              = $started.Ticks
+            AllocationCapabilityStatus = 'Unavailable'
+            IsPartialResults           = $PartialResults
+            ExtensionRollupBytes       = $bytes
+            ExtensionRollupCounts      = $counts
+            ExtensionRollupTruncated   = $ExtensionTruncated
+        }
     }
 }
 
@@ -55,10 +57,10 @@ Describe 'New-SapwoodSnapshotSaveUiCapture' {
         $ctx.UiExtensionRollupTruncated = $true
 
         $capture = New-SapwoodSnapshotSaveUiCapture -Window $window
-        $capture.ExtensionRollupBytes['.md'] | Should Be ([long]100)
-        $capture.ExtensionRollupCounts['.md'] | Should Be 2
-        $capture.ExtensionRollupTruncated | Should Be $true
-        $capture.IsPartialResults | Should Be $true
+        $capture.ExtensionRollupBytes['.md'] | Should -Be ([long]100)
+        $capture.ExtensionRollupCounts['.md'] | Should -Be 2
+        $capture.ExtensionRollupTruncated | Should -Be $true
+        $capture.IsPartialResults | Should -Be $true
     }
 }
 
@@ -85,15 +87,15 @@ Describe 'Invoke-SapwoodUiHandleSaveSnapshot' {
                 SnapshotSavePath = $snapPath
             }
 
-            $result.Exported | Should Be $true
-            $result.Path | Should Be $snapPath
+            $result.Exported | Should -Be $true
+            $result.Path | Should -Be $snapPath
 
             $snapshot = Read-SapwoodSnapshotFile -Path $snapPath
-            $snapshot.ScanId | Should Be $fixture.ScanId
-            $snapshot.ScanIdentity | Should Be 'TEST\user'
-            $snapshot.ExtensionTruncated | Should Be $true
-            @($snapshot.Folders).Count | Should Be 2
-            @($snapshot.Extensions)[0].Extension | Should Be '.md'
+            $snapshot.ScanId | Should -Be $fixture.ScanId
+            $snapshot.ScanIdentity | Should -Be 'TEST\user'
+            $snapshot.ExtensionTruncated | Should -Be $true
+            @($snapshot.Folders).Count | Should -Be 2
+            @($snapshot.Extensions)[0].Extension | Should -Be '.md'
         }
         finally {
             if (Test-Path -LiteralPath $tempDir) {
@@ -118,9 +120,9 @@ Describe 'Invoke-SapwoodUiHandleSaveSnapshot' {
                 SnapshotCapture  = $fixture
             }
 
-            $result.Exported | Should Be $true
+            $result.Exported | Should -Be $true
             $snapshot = Read-SapwoodSnapshotFile -Path $snapPath
-            $snapshot.PartialResults | Should Be $true
+            $snapshot.PartialResults | Should -Be $true
         }
         finally {
             if (Test-Path -LiteralPath $tempDir) {
@@ -134,8 +136,8 @@ Describe 'Invoke-SapwoodUiHandleSaveSnapshot' {
         $saveButton = Get-SapwoodMainWindowNamedElement -Window $window -Name 'SaveSnapshotButton'
         $exportButton = Get-SapwoodMainWindowNamedElement -Window $window -Name 'ExportCsvButton'
 
-        $saveButton.IsEnabled | Should Be $false
-        $exportButton.IsEnabled | Should Be $false
+        $saveButton.IsEnabled | Should -Be $false
+        $exportButton.IsEnabled | Should -Be $false
 
         $ctx = Get-SapwoodWindowUiScanContext -Window $window
         $fixture = New-SnapshotSaveGuiFixtureCapture
@@ -145,7 +147,7 @@ Describe 'Invoke-SapwoodUiHandleSaveSnapshot' {
         Update-SapwoodSaveSnapshotButton -Window $window
         Update-SapwoodExportCsvButton -Window $window
 
-        $saveButton.IsEnabled | Should Be $true
-        $exportButton.IsEnabled | Should Be $true
+        $saveButton.IsEnabled | Should -Be $true
+        $exportButton.IsEnabled | Should -Be $true
     }
 }

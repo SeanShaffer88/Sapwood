@@ -1,47 +1,49 @@
-$repoRoot = Split-Path -Parent $PSScriptRoot
-. (Join-Path $repoRoot 'Sapwood.ps1')
+BeforeAll {
+    $repoRoot = Split-Path -Parent $PSScriptRoot
+    . (Join-Path $repoRoot 'Sapwood.ps1')
 
-Invoke-SapwoodPreflight -TestOverride @{
-    SkipStaCheck = $true
-}
-
-function New-ExtensionsScopeModel {
-    $model = New-SapwoodCompactModel -RootFolderName 'C:\ScanRoot'
-    $model.FolderOwnFileStartIndices[0] = 0
-    $model.FolderChildFolderStartIndices[0] = 1
-
-    $null = AddFile -Model $model -Name 'a.txt' -ParentFolderIndex 0 `
-        -LogicalBytes 10L -AllocatedBytes $script:SapwoodAllocatedBytesUnknown `
-        -UtcTicks 0L -Flags ([byte]0)
-    $null = AddFile -Model $model -Name 'b.log' -ParentFolderIndex 0 `
-        -LogicalBytes 20L -AllocatedBytes $script:SapwoodAllocatedBytesUnknown `
-        -UtcTicks 0L -Flags ([byte]0)
-
-    $child = AddFolder -Model $model -Name 'data' -ParentIndex 0
-    $model.FolderOwnFileStartIndices[$child] = 2
-    $model.FolderChildFolderStartIndices[$child] = 2
-    $null = AddFile -Model $model -Name 'c.txt' -ParentFolderIndex $child `
-        -LogicalBytes 100L -AllocatedBytes $script:SapwoodAllocatedBytesUnknown `
-        -UtcTicks 0L -Flags ([byte]0)
-
-    $model.FolderOwnFileCounts[0] = 2
-    $model.FolderOwnFileCounts[$child] = 1
-    $model.FolderSubtreeFileCounts[0] = 3
-    $model.FolderSubtreeFileCounts[$child] = 1
-    $model.FolderSubtreeLogicalBytes[0] = 130L
-    $model.FolderSubtreeLogicalBytes[$child] = 100L
-    return $model
-}
-
-function Get-ExtensionsRowBytes {
-    param($Rows, [string] $Extension)
-    foreach ($row in @($Rows)) {
-        if ([string]$row.Extension -eq $Extension) {
-            return [long]$row.LogicalBytes
-        }
+    Invoke-SapwoodPreflight -TestOverride @{
+        SkipStaCheck = $true
     }
 
-    return $null
+    function New-ExtensionsScopeModel {
+        $model = New-SapwoodCompactModel -RootFolderName 'C:\ScanRoot'
+        $model.FolderOwnFileStartIndices[0] = 0
+        $model.FolderChildFolderStartIndices[0] = 1
+
+        $null = AddFile -Model $model -Name 'a.txt' -ParentFolderIndex 0 `
+            -LogicalBytes 10L -AllocatedBytes $script:SapwoodAllocatedBytesUnknown `
+            -UtcTicks 0L -Flags ([byte]0)
+        $null = AddFile -Model $model -Name 'b.log' -ParentFolderIndex 0 `
+            -LogicalBytes 20L -AllocatedBytes $script:SapwoodAllocatedBytesUnknown `
+            -UtcTicks 0L -Flags ([byte]0)
+
+        $child = AddFolder -Model $model -Name 'data' -ParentIndex 0
+        $model.FolderOwnFileStartIndices[$child] = 2
+        $model.FolderChildFolderStartIndices[$child] = 2
+        $null = AddFile -Model $model -Name 'c.txt' -ParentFolderIndex $child `
+            -LogicalBytes 100L -AllocatedBytes $script:SapwoodAllocatedBytesUnknown `
+            -UtcTicks 0L -Flags ([byte]0)
+
+        $model.FolderOwnFileCounts[0] = 2
+        $model.FolderOwnFileCounts[$child] = 1
+        $model.FolderSubtreeFileCounts[0] = 3
+        $model.FolderSubtreeFileCounts[$child] = 1
+        $model.FolderSubtreeLogicalBytes[0] = 130L
+        $model.FolderSubtreeLogicalBytes[$child] = 100L
+        return $model
+    }
+
+    function Get-ExtensionsRowBytes {
+        param($Rows, [string] $Extension)
+        foreach ($row in @($Rows)) {
+            if ([string]$row.Extension -eq $Extension) {
+                return [long]$row.LogicalBytes
+            }
+        }
+
+        return $null
+    }
 }
 
 Describe 'Extensions scope aggregation' {
@@ -53,11 +55,11 @@ Describe 'Extensions scope aggregation' {
             -ModelLists $lists `
             -FolderIndex 0
 
-        $view.ScopeLabel | Should Be 'This folder'
-        (Get-ExtensionsRowBytes -Rows $view.Rows -Extension 'txt') | Should Be 10L
-        (Get-ExtensionsRowBytes -Rows $view.Rows -Extension 'log') | Should Be 20L
-        (Get-ExtensionsRowBytes -Rows $view.Rows -Extension 'txt') + (Get-ExtensionsRowBytes -Rows $view.Rows -Extension 'log') | Should Be 30L
-        @($view.Rows).Count | Should Be 2
+        $view.ScopeLabel | Should -Be 'This folder'
+        (Get-ExtensionsRowBytes -Rows $view.Rows -Extension 'txt') | Should -Be 10L
+        (Get-ExtensionsRowBytes -Rows $view.Rows -Extension 'log') | Should -Be 20L
+        (Get-ExtensionsRowBytes -Rows $view.Rows -Extension 'txt') + (Get-ExtensionsRowBytes -Rows $view.Rows -Extension 'log') | Should -Be 30L
+        @($view.Rows).Count | Should -Be 2
     }
 
     It 'matches whole-scan rows to the worker rollup dictionaries' {
@@ -76,11 +78,11 @@ Describe 'Extensions scope aggregation' {
             -RollupCounts $worker['ExtensionRollupCounts'] `
             -RollupTruncated ([bool]$worker['ExtensionRollupTruncated'])
 
-        $view.ScopeText | Should Be 'Scope: Whole scan'
-        (Get-ExtensionsRowBytes -Rows $view.Rows -Extension 'txt') | Should Be ([long]$worker['ExtensionRollupBytes']['txt'])
-        (Get-ExtensionsRowBytes -Rows $view.Rows -Extension 'log') | Should Be ([long]$worker['ExtensionRollupBytes']['log'])
+        $view.ScopeText | Should -Be 'Scope: Whole scan'
+        (Get-ExtensionsRowBytes -Rows $view.Rows -Extension 'txt') | Should -Be ([long]$worker['ExtensionRollupBytes']['txt'])
+        (Get-ExtensionsRowBytes -Rows $view.Rows -Extension 'log') | Should -Be ([long]$worker['ExtensionRollupBytes']['log'])
         foreach ($row in @($view.Rows)) {
-            [int]$row.Files | Should Be ([int]$worker['ExtensionRollupCounts'][[string]$row.Extension])
+            [int]$row.Files | Should -Be ([int]$worker['ExtensionRollupCounts'][[string]$row.Extension])
         }
     }
 
@@ -104,16 +106,16 @@ Describe 'Extensions scope aggregation' {
         $button = Get-SapwoodMainWindowNamedElement -Window $window -Name 'ExtensionsSummarizeButton'
         $grid = Get-SapwoodMainWindowNamedElement -Window $window -Name 'ExtensionsGrid'
         $banner = Get-SapwoodMainWindowNamedElement -Window $window -Name 'ExtensionsScopeBannerText'
-        $button.Visibility | Should Be ([System.Windows.Visibility]::Visible)
-        @($grid.Items).Count | Should Be 0
-        $banner.Text | Should Match 'This folder and subfolders'
+        $button.Visibility | Should -Be ([System.Windows.Visibility]::Visible)
+        @($grid.Items).Count | Should -Be 0
+        $banner.Text | Should -Match 'This folder and subfolders'
 
         Invoke-SapwoodUiHandleExtensionsSummarize -Window $window
 
         $status = Get-SapwoodMainWindowNamedElement -Window $window -Name 'StatusTextBlock'
-        $status.Text | Should Be $script:SapwoodExtensionSubtreeRefusalStatus
-        @($grid.Items).Count | Should Be 0
-        $button.Visibility | Should Be ([System.Windows.Visibility]::Visible)
-        $banner.Text | Should Match 'whole-scan rollup'
+        $status.Text | Should -Be $script:SapwoodExtensionSubtreeRefusalStatus
+        @($grid.Items).Count | Should -Be 0
+        $button.Visibility | Should -Be ([System.Windows.Visibility]::Visible)
+        $banner.Text | Should -Match 'whole-scan rollup'
     }
 }
