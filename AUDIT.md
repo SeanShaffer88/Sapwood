@@ -935,3 +935,17 @@ The gates earned their keep before this section was finished. Correcting the `Te
 | Destructive cmdlets | 0 | 0 |
 | pytest | 257 passed, 104 skipped | 265 passed, 104 skipped |
 | `tools/check_repo.py` | 74 passed | 74 passed |
+
+### What CI said
+
+Run `47594869442` on `31eed21` — the first run in which `Sapwood.ps1` differs from `main` — was **green on all four jobs**, with the arbiter (step 18) succeeding and the lost-test diagnostic (step 10) skipping as designed:
+
+```
+[notice] pytest totals: 369 collected, 369 passed, 0 skipped, 0 failed      <- 361 + the 8 new gates
+[notice] Pester totals: 392 tests discovered, 389 passed, 0 failed          <- unchanged
+[notice] Pester skipped tests: 3 skipped (two symlink fixtures, one AllSigned certificate dialog)
+[notice] PSScriptAnalyzer: 443 findings                                     <- unchanged
+[notice] Host: PowerShell 7.6.10 | STA | FullLanguage | OS 10.0.26100.0 | WPF loaded
+```
+
+Three of those four numbers are the point. Pester's discovery total did not move, so 21 new comments in the product changed no test's shape; the analyzer's finding count did not move, so the reworded exclusions still cover exactly what they covered; and the skip count stayed at zero on the pytest side, so no bridge lost its host. The comments are inert in every way that is measured, which is what "document rather than report" had to mean to be safe.
