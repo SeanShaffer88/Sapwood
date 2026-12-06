@@ -333,10 +333,15 @@ jobs:
         shell: pwsh
         run: python -m pytest -q --junitxml=testResults/pytest-windows.xml
 
+      # --totals-title publishes the pass/skip split on green runs too. A bridge
+      # that cannot find a PowerShell host meeting its policy *skips*, so a
+      # resolver regression loses coverage while every gate still passes; the
+      # split is the instrument that shows it. Compare it against the previous
+      # run when touching the bridges. AUDIT.md finding F19.
       - name: Annotate pytest failures
         if: always()
         shell: pwsh
-        run: python tools/report_failures.py --junit testResults/pytest-windows.xml --limit 12 --summary
+        run: python tools/report_failures.py --junit testResults/pytest-windows.xml --limit 12 --summary --totals-title 'pytest totals'
 
       # Blocking gate: Error-severity findings only, so it stays green while the
       # Warning/Information baseline is still being worked down.

@@ -48,6 +48,17 @@ PYTEST_XML = """<?xml version="1.0" encoding="utf-8"?>
 </testsuites>
 """
 
+SKIPS_XML = """<?xml version="1.0" encoding="utf-8"?>
+<testsuites>
+  <testsuite name="pytest" tests="239" failures="0" errors="0" skipped="104">
+    <testcase classname="tests.test_task01_skeleton" name="test_a" time="0.01" />
+    <testcase classname="tests.test_task31_issues_view" name="test_pester_issues_view_suite" time="0.0">
+      <skipped message="PowerShell 7.4+ (pwsh) is required" />
+    </testcase>
+  </testsuite>
+</testsuites>
+"""
+
 CLEAN_XML = """<?xml version="1.0" encoding="utf-8"?>
 <testsuites><testsuite name="s" tests="1" failures="0">
 <testcase classname="c" name="t" time="0.01" /></testsuite></testsuites>
@@ -143,3 +154,35 @@ def test_summary_is_appended_to_github_step_summary(tmp_path):
     assert "### Test failures" in text
     assert "**3** failure(s) across **2** suite(s)." in text
     assert "| `Age bucketing` | 2 |" in text
+
+
+def test_a_green_report_still_publishes_the_pass_skip_split(tmp_path: Path):
+    """A bridge that cannot find a host skips, and a skip reports success.
+
+    So the split -- not the failure count -- is what shows a resolver regression
+    silently costing coverage. The totals must be emitted before the tool's
+    "no failures recorded" early return, which is the only case that matters here.
+    """
+    report = tmp_path / "pytest.xml"
+    report.write_text(SKIPS_XML, encoding="utf-8")
+    result = _run(report, "--totals-title", "pytest totals")
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "::notice title=pytest totals::239 collected, 135 passed, 104 skipped, 0 failed" in result.stdout
+    assert "no failures recorded" in result.stdout, "the green path must still report no failures"
+
+
+def test_totals_are_not_emitted_without_a_title(tmp_path: Path):
+    """The Pester step has its own totals annotation; this one must not duplicate it."""
+    report = tmp_path / "pester.xml"
+    report.write_text(PESTER_XML, encoding="utf-8")
+    result = _run(report)
+    assert "::notice" not in result.stdout
+
+
+def test_totals_sum_every_suite_in_a_pester_report(tmp_path: Path):
+    """Pester writes one testsuite per Describe, so the split has to sum them."""
+    report = tmp_path / "pester.xml"
+    report.write_text(PESTER_XML, encoding="utf-8")
+    result = _run(report, "--totals-title", "Pester totals (from JUnit)")
+    assert result.returncode == 0
+    assert "4 collected, 1 passed, 0 skipped, 3 failed" in result.stdout

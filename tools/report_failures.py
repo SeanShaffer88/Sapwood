@@ -14,6 +14,13 @@ Usage::
     python tools/report_failures.py --junit testResults/pester.xml
     python tools/report_failures.py --junit testResults/pytest.xml --limit 10
     python tools/report_failures.py --junit a.xml --summary   # also write the job summary
+    python tools/report_failures.py --junit a.xml --totals-title 'pytest totals'
+
+A green report is worth annotating too. ``--totals-title`` publishes the
+collected/passed/skipped/failed split, because a test that *skips* reports
+success: the pytest bridges skip whenever they cannot find a PowerShell host
+that meets their policy, so the split is the only instrument that shows a
+bridge quietly stopped running (AUDIT.md finding F19 at the pytest layer).
 """
 
 from __future__ import annotations
@@ -77,6 +84,36 @@ def collect_failures(junit_path: Path) -> list[dict[str, str]]:
     return failures
 
 
+def collect_totals(junit_path: Path) -> dict[str, int]:
+    """Counts from the report's ``testsuite`` attributes.
+
+    pytest writes one ``testsuite``; Pester's JUnitXml writes one per Describe.
+    Summing the ``testsuite`` elements is correct for both, and reading the
+    ``testsuites`` root as well would double-count.
+    """
+    root = ET.parse(junit_path).getroot()
+    totals = {"tests": 0, "failures": 0, "errors": 0, "skipped": 0}
+    for suite in root.iter("testsuite"):
+        for key in totals:
+            raw = suite.get(key)
+            if raw is not None and raw.strip().lstrip("-").isdigit():
+                totals[key] += int(raw)
+    return totals
+
+
+def emit_totals(junit_path: Path, title: str) -> str:
+    """Prints a ``::notice`` carrying the pass/skip split, and returns it."""
+    totals = collect_totals(junit_path)
+    failed = totals["failures"] + totals["errors"]
+    passed = totals["tests"] - failed - totals["skipped"]
+    line = (
+        f"::notice title={sanitize(title)}::{totals['tests']} collected, {passed} passed, "
+        f"{totals['skipped']} skipped, {failed} failed"
+    )
+    print(line)
+    return line
+
+
 def one_per_suite(failures: list[dict[str, str]]) -> list[dict[str, str]]:
     """First failure for each distinct suite, preserving first-seen order."""
     seen: set[str] = set()
@@ -126,6 +163,11 @@ def main() -> int:
         help="maximum annotations to emit (default: 10, GitHub's display cap)",
     )
     parser.add_argument(
+        "--totals-title",
+        default="",
+        help="also emit a ::notice with the collected/passed/skipped/failed split under this title",
+    )
+    parser.add_argument(
         "--summary",
         action="store_true",
         help="also append a digest to $GITHUB_STEP_SUMMARY when it is set",
@@ -135,6 +177,9 @@ def main() -> int:
     if not args.junit.is_file():
         print(f"::warning title=Missing test report::{args.junit} was not produced")
         return 0
+
+    if args.totals_title:
+        emit_totals(args.junit, args.totals_title)
 
     failures = collect_failures(args.junit)
     if not failures:

@@ -553,3 +553,20 @@ def test_ci_names_the_tests_it_skipped():
     assert "$_.Block.Name" in text, "name the suite as well as the test"
     assert "$_.Name" in text, "name the test, not just the suite"
     assert "Select-Object -First 12" in text, "an annotation has a length limit"
+
+
+def test_ci_publishes_the_pytest_pass_skip_split():
+    """AUDIT.md finding F19, at the pytest layer.
+
+    Every bridge skips when it cannot find a PowerShell host meeting its policy,
+    and a skip reports success -- so a resolver regression would cost coverage
+    with every gate still green. The annotate step must publish the split even
+    when nothing failed.
+    """
+    steps = {str(step.get("name", "")): step for step in _job(_workflow(), "windows")["steps"]}
+    annotate = [name for name in steps if "Annotate pytest failures" in name]
+    assert annotate, "the Windows job must annotate the pytest report"
+    run = str(steps[annotate[0]].get("run", ""))
+    assert "--totals-title" in run, "the split must be published on green runs too"
+    assert "testResults/pytest-windows.xml" in run
+    assert steps[annotate[0]].get("if") == "always()"
