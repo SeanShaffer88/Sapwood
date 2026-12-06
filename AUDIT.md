@@ -139,6 +139,8 @@ All are confined to best-effort cleanup — `$Timer.Stop()`, `$Window.Close()`, 
 
 The one worth a second look is the diagnostics path: if a section fails to build, the dump simply omits it and the operator cannot tell "no data" from "data collection failed". Consider emitting a `section unavailable` marker there.
 
+**Resolved in §23 — and this finding is wrong twice.** The count is 23, not 21 (a `catch\s*\{\s*\}` regex misses blocks holding only a comment, and two already had one). And the diagnostics concern is misplaced: every diagnostics function in the script — `New-SapwoodDiagnosticsDumpText`, `Write-SapwoodDiagnosticsDumpToPath`, `Get-SapwoodUiRuntimeDiagnosticsSnapshot`, `Get-SapwoodMemoryDiagnosticsLines`, `Get-SapwoodScanResultQueueDiagnosticsLines` — contains **zero** empty catches. The site near line 5735 that this finding read as a diagnostics path is `Get-SapwoodHelpAboutText`, building the Help → About dialog, where the "Runtime (this session)" section is optional by construction.
+
 ### F10 — Info · One missing pytest bridge and a task-number collision
 
 `docs/technical/issues-view.md` references `tests/test_task31_issues_view.py` (hedged with "when present in the repo"); the file does not exist, though its Pester sibling `tests/IssuesView.Tests.ps1` does. Meanwhile `tests/test_phase2_31_datagrid_sort.py` occupies "31" in the other numbering scheme. Not a broken link by the repo's own rules (0 broken Markdown links repo-wide), but the bridge is either unwritten or was renamed without updating the doc.
@@ -807,7 +809,7 @@ Both git commands were probed against a deliberately dirtied tree to confirm the
 
 **Consolidating the 86 copies of `_resolve_powershell` into a shared helper.** Measured first: 88 files define a resolver in **four** distinct shapes — 69 accept only `pwsh` 7.4+, 14 also accept Windows PowerShell 5.1 (`powershell`, `powershell.exe`), and two files differ from each of those. The two policies are not interchangeable: a bridge that accepts 5.1 does so because it only checks structure, and one that requires 7.4 would fail on a host the product refuses to run on. A shared helper has to express both, and getting that wrong does not fail loudly — it makes `_resolve_powershell()` return `None`, the bridge **skips**, and CI loses coverage while reporting green. That is the F19 failure mode, imported into 88 files at once. It is worth doing as its own change, with the accepted-host set per file diffed before and after, and with the pytest pass/skip split on Windows compared across two runs.
 
-Also still open: F9 (21 empty `catch {}` blocks, Info) and the 443-finding PSScriptAnalyzer baseline, which stays report-only until it is worked down.
+Since this was written, the consolidation above has been done (§22) and F9 has been decided (§23). Still open: the 443-finding PSScriptAnalyzer baseline, which stays report-only until it is worked down.
 
 ---
 
@@ -873,3 +875,63 @@ The first fix normalised the fixture's *existence* matching and stopped there. T
 The general lesson is worth more than the fix: when a platform bug is about how a value is *represented*, enumerate every boundary that value crosses before declaring it fixed. One failing message with an unchanged shape should have been the tell that the same cause was still live somewhere.
 
 `_RecordingSubprocess` now normalises its keys through the same `exe()` helper the assertions use, and `test_the_fake_host_filesystem_matches_on_this_platform` round-trips a probe through the stub so the two representations cannot drift apart again without a test named for the drift failing. A separate trap turned up while editing: the explanation of this bug contained a literal `\usr` inside a non-raw docstring, which Python reads as a truncated `\uXXXX` escape — the file failed to *collect*, so the fix had to be found by running it, not by reading it.
+
+---
+
+## 23. F9 decided: every empty `catch` keeps its shape and gains a reason
+
+The standing instruction was to decide this one rather than ask. **Decision: leave all 23 empty `catch` blocks empty, and put a comment in each saying why nothing is done there.** No behaviour changed. `Sapwood.ps1` grew by 21 lines and 2,068 bytes — comments only — and this is the first revision of the audit in which that file differs from `main`.
+
+### Why document rather than report
+
+The finding's own suggestion was to emit a `section unavailable` marker. Three reasons not to generalise that:
+
+- **The product has no logging channel.** It writes to disk in exactly three places, all exports the operator asked for by choosing a path first: `Write-CsvFile`, `Write-SapwoodDiagnosticsDumpToPath`, `Write-SapwoodSnapshotFile`, each through `[System.IO.File]::WriteAllText`. There is no log file, and `tools/check_repo.py`'s `DESTRUCTIVE_CMDLETS` contract forbids every cmdlet that could create one. Adding automatic logging is a design change to a WDAC-constrained single file, not a tidy-up of 23 handlers.
+- **The only remaining channel is invisible.** `[Console]::Error.WriteLine` reaches nobody in a WPF app launched by double-click. The one site where stderr is genuinely seen — `Update-SapwoodAutoScanSmokeWatch`, a headless smoke path — *already* writes `$_.Exception.Message` there two lines below its empty catch, so logging inside the handler would be a duplicate.
+- **19 of the 21 have nothing worth reporting.** They split into best-effort teardown (dispose, `Timer.Stop`, `Window.Close`, collection `Clear()` during shutdown), a failure already reported on the surrounding lines, and cosmetic UI steps.
+
+### The triage
+
+Sites are named by enclosing function rather than line number: this file's line numbers move every time it is edited, and they had already moved once between the triage and writing this down. `python3 tools/measure_script.py` re-prints the total, and `tests/test_script_metrics.py` fails if any empty catch loses its reason.
+
+| Class | Sites | Functions |
+| --- | --- | --- |
+| Best-effort teardown / disposal | 13 | `Complete-SapwoodUiHostedScan` (4), `Invoke-SapwoodDisposeUiShutdownResources` (5), `Close-SapwoodUiHostedScan` (2), `Start-SapwoodUiHostedScan`, `Stop-SapwoodUiQueueDrainTimer` |
+| Failure already reported beside it | 2 | `Update-SapwoodAutoScanSmokeWatch` (2) |
+| Cosmetic UI step | 4 | `Select-SapwoodFolderInTree` (`BringIntoView`), `New-SapwoodCompareWindow` (window ownership), `Show-SapwoodCompareWindow` (2: activate-else-recreate, and clearing the reference after close) |
+| Optional section in generated text | 1 | `Get-SapwoodHelpAboutText` |
+| Fallback whose default is visible | 1 | `Test-SapwoodUiExplorerTargetIsFile` |
+| Already commented before this change | 2 | `Invoke-SapwoodValidateScanRoot` (`ResolveLinkTarget`), `Invoke-SapwoodScanTraversal` (`FullName` on a vanishing entry) |
+
+Two of those are worth naming because a reader might assume they swallow something real:
+
+- **`Test-SapwoodUiExplorerTargetIsFile`** — the `return $true` after the catch is *pre-existing* behaviour for a path that is neither an existing file nor an existing directory; `File::Exists` and `Directory::Exists` return `$false` rather than throwing in that case, so the catch only widens the same answer to the rare path where .NET throws (over-long or malformed). Its result becomes `PathActionIsFile` and reaches `Start-ExplorerReveal`, which returns its own `Success`/`ErrorMessage` object and surfaces a `MessageBox` on failure — so a wrong classification here produces a visible Explorer failure, not a silent one. (The parent-folder fallback in that function is triggered by a `,` or `"` in the path, not by existence; an early version of this note claimed otherwise, which is why the mechanism was checked rather than assumed.)
+- **`Show-SapwoodCompareWindow`** — if an existing compare window cannot be activated, control falls through to the code that creates a new one. The fallback is the next statement, not a swallowed error.
+
+`Update-SapwoodAutoScanSmokeWatch` is the one site where an operator could actually see stderr, and it already writes `$_.Exception.Message` there itself — which is why its two empty catches are classified as "already reported" rather than teardown.
+
+### Two stale counts this exposed, and the gates that now hold them
+
+Fixing F9 changed the file's size, which surfaced two places where a hard-coded number was already wrong or about to become wrong. Both are now checked rather than trusted:
+
+1. **`docs/technical/single-file-maintainability.md` claimed `tools/check_repo.py` re-measured its metrics table.** It did not. `check_script_hygiene` measures line count (as a floor), tabs, trailing whitespace, `TODO` markers, `Write-Host`, longest line and function names, and never compares any of them to the table — so the table was inherited from revision `4973d0c` and went stale the moment the script grew. Its rows are now measured: `python3 tools/measure_script.py` prints all 13, and the doc's prose says precisely which subset CI enforces.
+2. **`.config/PSScriptAnalyzerSettings.psd1` hard-coded "21 empty catch blocks"** in the reason for excluding `PSAvoidUsingEmptyCatchBlock` — the same wrong count as the finding, and it was already wrong before this change.
+
+While correcting (2) I found a third inaccuracy: that file's `PSUseShouldProcessForStateChangingFunctions` exclusion opened with *"The product is read-only: it contains no Remove-Item, Set-Content, New-Item, Move-Item or Copy-Item calls at all"*. The cmdlet claim is true and enforced, but "read-only" overstates it — the product writes the three exports above via .NET APIs the cmdlet contract does not see. The exclusion now says that plainly.
+
+`tests/test_script_metrics.py` (8 gates, each mutation-tested) holds the whole arrangement: every table row must equal what the tool measures from the real script; the prose may only claim gates that exist in `check_repo.py`; no empty catch may be undocumented; the analyzer exclusion's count and its pointer to the gate must stay true; the destructive-cmdlet counter must not be vacuously zero; the documented CLI invocation must produce the table; and a missing script must exit 2. Stripping one reason comment fails 3 gates, staling one table value fails 2, swapping two table rows fails 1, and reverting the exclusion's count to 21 fails 1.
+
+The gates earned their keep before this section was finished. Correcting the `Test-SapwoodUiExplorerTargetIsFile` comment changed the script's byte count by one, and `test_every_documented_metric_matches_the_measurement` failed on the stale `Bytes` row — the drift it was written to catch, caught on the first edit made after it existed.
+
+### Measurement
+
+| | before | after |
+| --- | --- | --- |
+| Lines | 20,768 | 20,789 |
+| Bytes | 727,334 | 729,402 |
+| Empty `catch` blocks | 23 (2 with a reason) | 23 (23 with a reason) |
+| Functions / `$script:` vars / `[CmdletBinding()]` / `[Parameter(Mandatory)]` | 447 / 121 / 366 / 425 | unchanged |
+| Tabs / trailing whitespace / `TODO` / `Write-Host` / longest line | 0 / 0 / 0 / 0 / 270 | unchanged |
+| Destructive cmdlets | 0 | 0 |
+| pytest | 257 passed, 104 skipped | 265 passed, 104 skipped |
+| `tools/check_repo.py` | 74 passed | 74 passed |

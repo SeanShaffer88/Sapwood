@@ -10,19 +10,27 @@
 # on this module being installed.
 @{
     ExcludeRules = @(
-        # Sapwood.ps1 has 21 empty catch blocks, all of them best-effort
-        # cleanup: Timer.Stop, Window.Close, runspace and PowerShell instance
-        # disposal, diagnostics collection, and FullName access on an entry that
-        # vanished mid-scan. A failure in those paths must not mask the original
-        # error, so swallowing it is deliberate. See AUDIT.md finding F9.
+        # Sapwood.ps1 has 23 empty catch blocks, and every one carries a comment
+        # saying why nothing is done there: best-effort teardown (Timer.Stop,
+        # Window.Close, runspace and PowerShell instance disposal, collection
+        # clears during shutdown), a failure that is already reported on the
+        # lines around it, or a cosmetic UI step such as BringIntoView. A failure
+        # in those paths must not mask the original error. The rule stays
+        # excluded because the blocks are deliberate, but tests/test_script_metrics.py
+        # fails if a new one appears without a reason. See AUDIT.md finding F9.
         'PSAvoidUsingEmptyCatchBlock'
 
-        # The product is read-only: it contains no Remove-Item, Set-Content,
-        # New-Item, Move-Item or Copy-Item calls at all (enforced by
-        # tools/check_repo.py). Its Add-*, New-*, Set-*, Update-* and Clear-*
-        # functions mutate in-memory compact models and UI state, never
-        # filesystem or system state, so SupportsShouldProcess would add
-        # confirmation prompts to 400+ internal helpers and change nothing.
+        # The scan is read-only: it contains no Remove-Item, Set-Content,
+        # New-Item, Move-Item or Copy-Item calls at all, and tools/check_repo.py
+        # enforces that. It does write files, but only the three exports the
+        # operator asks for by choosing a path first — Write-CsvFile,
+        # Write-SapwoodDiagnosticsDumpToPath and Write-SapwoodSnapshotFile, each
+        # through [System.IO.File]::WriteAllText, which the cmdlet rule does not
+        # see. Those are the reason this exclusion is worded carefully rather
+        # than claiming the product never writes. Its Add-*, New-*, Set-*,
+        # Update-* and Clear-* functions mutate in-memory compact models and UI
+        # state, never filesystem or system state, so SupportsShouldProcess would
+        # add confirmation prompts to 400+ internal helpers and change nothing.
         'PSUseShouldProcessForStateChangingFunctions'
 
         # Internal helpers use verbs outside the approved list on purpose, e.g.

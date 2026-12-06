@@ -14,23 +14,30 @@ So "split it into modules" is not available without giving up the deployment sto
 
 ## Measured shape
 
-Numbers from the audited revision (`4973d0c`). `tools/check_repo.py` re-measures several of these on every CI run, so drift is visible rather than gradual.
+Numbers measured from the script on `HEAD` — re-measured, not carried forward, and checked against the file by `tests/test_script_metrics.py` on every run. The table was first taken at the audited revision `4973d0c`, where the script was 20,768 lines / 727,334 bytes; the only rows that have moved since are the two size rows and the empty-`catch` row.
+
+`tools/check_repo.py` re-measures a subset of this table on every CI run — line count (as a floor, so a truncated script fails), tabs, trailing whitespace, `TODO`/`FIXME`/`HACK`/`XXX` markers, `Write-Host`, longest line, function count and duplicate function names — so that subset cannot drift silently. The remaining rows (bytes, banners, `$script:` variables, attribute counts, here-strings, empty `catch` blocks) are snapshots: `python3 tools/measure_script.py` re-measures all of them, and the test named above fails if this table disagrees with its output.
 
 | Metric | Value |
 | --- | --- |
-| Lines | 20,768 |
-| Bytes | 727,334 |
+| Lines | 20,789 |
+| Bytes | 729,402 |
 | `function` definitions | 447 |
 | `# Section:` banners | 12 |
 | Distinct `$script:` state variables | 121 |
 | Functions with `[CmdletBinding()]` | 366 |
 | `[Parameter(Mandatory)]` declarations | 425 |
-| Embedded XAML here-strings | 7 |
+| Here-strings | 7 (2 holding XAML) |
 | Longest line | 270 characters |
 | Tabs / trailing whitespace / `TODO` markers | 0 / 0 / 0 |
 | `Write-Host` calls | 0 |
 | Destructive cmdlets (`Remove-Item`, `Set-Content`, `New-Item`, …) | 0 |
-| Empty `catch {}` blocks | 21 (all best-effort cleanup; see AUDIT.md F9) |
+| Empty `catch {}` blocks | 23 (23 carrying a reason, 0 undocumented) |
+
+Every empty `catch` in the product is best-effort teardown, a path whose failure is already
+reported elsewhere, or a cosmetic UI step — and each one now says which in a comment, because an
+unexplained empty handler is an invisible swallowed error. `tests/test_script_metrics.py` fails if
+a new one appears without a reason. See AUDIT.md finding F9 for the triage.
 
 ## What keeps it safe
 
