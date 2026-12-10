@@ -2,10 +2,16 @@
 
 See which Windows folders use the most disk space in a read-only treemap. Fork of OlaProeis/Sapwood.
 
+**On this page:** [Start here](#start-here) · [Guide](#help-and-reference)
+
+## Start here
+
 Run the PowerShell script using the steps below. It can open a folder in Explorer for you; it does not delete anything.
 
+## Help and reference
+
 <details>
-<summary>Full guide and reference</summary>
+<summary>Usage and troubleshooting</summary>
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![PowerShell 7.4+](https://img.shields.io/badge/PowerShell-7.4%2B-5391FE?logo=powershell&logoColor=white)](#requirements)
@@ -241,6 +247,25 @@ Every function in `Sapwood.ps1` is listed, in script order, in [docs/function-re
 
 Phase 1 still holds: one script, read-only scans, logical-size accounting, the compact model, one worker, and Unavailable allocated size. Phase 2 adds the operator workflow on top of that. It does not add deletion, duplicate finding, a treemap, content hashing, a second scan worker, or allocated-size interop.
 
+## License
+
+[MIT](LICENSE). Copyright (c) 2026 Sapwood contributors.
+
+</details>
+
+<details>
+<summary>Versions and roadmap</summary>
+
+## Roadmap
+
+- **PowerShell edition** — Phase 1 and Phase 2 are complete and tagged `ps-v1.0.0`. Next: validation reports on real server hardware ([docs/validation-report-template.md](docs/validation-report-template.md)) and fixes from user reports.
+- **Rust edition** — `rust-v0.1.0` ships the headless scanner core. Next: a Windows GUI front end over the same scanner core, snapshot comparison, and CI running `cargo test` alongside the Pester/pytest suites.
+
+</details>
+
+<details>
+<summary>Build, tests and automation</summary>
+
 ## Tests
 
 Small fixtures under `tests/fixtures/` have expected logical totals. The 100,000-file tree and the flat 5,000-file directories are generated and are not in git. Rebuild them with:
@@ -263,14 +288,5 @@ python -m pytest
 ```
 
 `pytest.ini` does not recurse into `tests/fixtures`. Hands-on checks, fixture totals, and which suites are slow are in [docs/manual-testing.md](docs/manual-testing.md) and [tests/README.md](tests/README.md).
-
-## Roadmap
-
-- **PowerShell edition** — Phase 1 and Phase 2 are complete and tagged `ps-v1.0.0`. Next: validation reports on real server hardware ([docs/validation-report-template.md](docs/validation-report-template.md)) and fixes from user reports.
-- **Rust edition** — `rust-v0.1.0` ships the headless scanner core. Next: a Windows GUI front end over the same scanner core, snapshot comparison, and CI running `cargo test` alongside the Pester/pytest suites.
-
-## License
-
-[MIT](LICENSE). Copyright (c) 2026 Sapwood contributors.
 
 </details>
