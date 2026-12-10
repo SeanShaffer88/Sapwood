@@ -27,6 +27,8 @@ This repository hosts two editions: the PowerShell edition (`Sapwood.ps1`, Phase
 
 **Watch a tree fill in.** Totals update while the scan is still running. The folder tree shows each folder's subtree size and a percent-of-parent bar. Select a folder and Folder Details lists its children: logical size, share of the root, last write, bytes older than a year, and file and subfolder counts.
 
+These earlier captures use the original FolderScope title.
+
 ![Folder Details after a scan of C:\Windows. The tree shows subtree size and percent-of-parent bars. The grid lists child folders with logical size, percent of the root, last activity, and stale bytes.](assets/folder-details.png)
 
 **Search by name.** Find looks for a substring in folder and file names. Keywords takes a list you paste or load, matches those words against names only, and ranks the folders where the names cluster. File contents are never read.
