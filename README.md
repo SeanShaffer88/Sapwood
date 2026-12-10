@@ -1,5 +1,12 @@
 # Sapwood
 
+See which Windows folders use the most disk space in a read-only treemap. Fork of OlaProeis/Sapwood.
+
+Run the PowerShell script using the steps below. It can open a folder in Explorer for you; it does not delete anything.
+
+<details>
+<summary>Full guide and reference</summary>
+
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![PowerShell 7.4+](https://img.shields.io/badge/PowerShell-7.4%2B-5391FE?logo=powershell&logoColor=white)](#requirements)
 [![Windows x64](https://img.shields.io/badge/Windows-x64-0078D6?logo=windows&logoColor=white)](#requirements)
@@ -265,3 +272,5 @@ python -m pytest
 ## License
 
 [MIT](LICENSE). Copyright (c) 2026 Sapwood contributors.
+
+</details>
